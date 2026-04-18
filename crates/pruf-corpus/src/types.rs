@@ -19,6 +19,10 @@ pub struct Corpus {
 
     /// Edge case prompts (boundary conditions)
     pub edge_cases: Vec<Prompt>,
+
+    /// Boundary prompts (ambiguous between target and competitor skills)
+    #[serde(default)]
+    pub boundary_prompts: Vec<Prompt>,
 }
 
 impl Corpus {
@@ -29,6 +33,7 @@ impl Corpus {
             .chain(self.implicit_triggers.iter())
             .chain(self.negative_triggers.iter())
             .chain(self.edge_cases.iter())
+            .chain(self.boundary_prompts.iter())
     }
 
     /// Get total count of prompts
@@ -37,6 +42,7 @@ impl Corpus {
             + self.implicit_triggers.len()
             + self.negative_triggers.len()
             + self.edge_cases.len()
+            + self.boundary_prompts.len()
     }
 }
 
@@ -74,6 +80,9 @@ pub enum PromptCategory {
 
     /// Boundary condition or unusual input
     EdgeCase,
+
+    /// Ambiguous between target and a competitor skill
+    Boundary,
 }
 
 impl std::fmt::Display for PromptCategory {
@@ -83,6 +92,7 @@ impl std::fmt::Display for PromptCategory {
             PromptCategory::Implicit => write!(f, "implicit"),
             PromptCategory::Negative => write!(f, "negative"),
             PromptCategory::EdgeCase => write!(f, "edge_case"),
+            PromptCategory::Boundary => write!(f, "boundary"),
         }
     }
 }

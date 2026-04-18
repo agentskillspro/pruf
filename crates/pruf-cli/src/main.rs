@@ -107,7 +107,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Run benchmarks on a skill across prompts and models
+    /// Run benchmarks on a skill across prompts and models (with competition)
     Bench {
         /// Path to SKILL.md
         skill: PathBuf,
@@ -131,6 +131,14 @@ enum Commands {
         /// Comma-separated models to test (e.g. ollama-cloud/gemma3:4b,ollama-cloud/qwen3.5:397b)
         #[arg(short, long, value_delimiter = ',')]
         models: Option<Vec<String>>,
+
+        /// Directory of competing skills (default: auto-discover ~/.claude/skills/)
+        #[arg(long)]
+        skills_dir: Option<PathBuf>,
+
+        /// Explicit competitor skill files
+        #[arg(long)]
+        compete_with: Option<Vec<PathBuf>>,
 
         /// Output as JSON
         #[arg(long)]
@@ -298,8 +306,8 @@ async fn main() -> Result<()> {
         Commands::Compare { v1, v2, prompts, json } => {
             commands::compare::run(v1, v2, prompts, json).await
         }
-        Commands::Bench { skill, prompt, prompts, iterations, harness, models, json } => {
-            commands::bench::run(skill, prompt, prompts, iterations, harness, models, json).await
+        Commands::Bench { skill, prompt, prompts, iterations, harness, models, skills_dir, compete_with, json } => {
+            commands::bench::run(skill, prompt, prompts, iterations, harness, models, skills_dir, compete_with, json).await
         }
         Commands::Improve { skill, dry_run, apply, prompts, json } => {
             commands::improve::run(skill, dry_run, apply, prompts, json).await

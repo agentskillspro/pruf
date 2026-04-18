@@ -159,6 +159,7 @@ mod tests {
             implicit_triggers: vec![],
             negative_triggers: vec![],
             edge_cases: vec![],
+            boundary_prompts: vec![],
         };
 
         let report = score_diversity(&corpus);
@@ -187,6 +188,7 @@ mod tests {
                 make_prompt("", PromptCategory::EdgeCase, false),
                 make_prompt("review review review review", PromptCategory::EdgeCase, true),
             ],
+            boundary_prompts: vec![],
         };
 
         let report = score_diversity(&corpus);
@@ -208,6 +210,7 @@ mod tests {
             implicit_triggers: vec![],
             negative_triggers: vec![],
             edge_cases: vec![],
+            boundary_prompts: vec![],
         };
 
         let report = score_diversity(&corpus);
@@ -229,6 +232,7 @@ mod tests {
             implicit_triggers: vec![],
             negative_triggers: vec![],
             edge_cases: vec![],
+            boundary_prompts: vec![],
         };
 
         let report = score_diversity(&corpus);

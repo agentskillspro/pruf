@@ -24,6 +24,7 @@
 //! }
 //! ```
 
+pub mod competition;
 pub mod error;
 pub mod lint;
 pub mod parser;
@@ -33,6 +34,7 @@ pub mod token;
 pub mod trace;
 pub mod types;
 
+pub use competition::{SkillArena, SkillChoice};
 pub use error::PrufError;
 pub use lint::{lint_skill, LintConfig, LintResult};
 pub use parser::parse_skill;

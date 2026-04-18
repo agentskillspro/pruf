@@ -30,8 +30,13 @@ struct OllamaResponse {
     response: String,
 }
 
-/// Generate a test corpus for a skill
-pub async fn generate_corpus(skill: &Skill, config: &CorpusConfig) -> Result<Corpus> {
+/// Generate a test corpus for a skill, optionally including boundary prompts
+/// for competitor skills.
+pub async fn generate_corpus(
+    skill: &Skill,
+    config: &CorpusConfig,
+    competitors: Option<&[Skill]>,
+) -> Result<Corpus> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()
@@ -43,6 +48,7 @@ pub async fn generate_corpus(skill: &Skill, config: &CorpusConfig) -> Result<Cor
         implicit_triggers: Vec::new(),
         negative_triggers: Vec::new(),
         edge_cases: Vec::new(),
+        boundary_prompts: Vec::new(),
     };
 
     // Build skill context for the LLM prompts
@@ -94,17 +100,28 @@ pub async fn generate_corpus(skill: &Skill, config: &CorpusConfig) -> Result<Cor
             PromptCategory::Implicit => corpus.implicit_triggers = prompts,
             PromptCategory::Negative => corpus.negative_triggers = prompts,
             PromptCategory::EdgeCase => corpus.edge_cases = prompts,
+            PromptCategory::Boundary => corpus.boundary_prompts = prompts,
+        }
+    }
+
+    // Generate boundary prompts for each competitor if provided
+    if let Some(competitors) = competitors {
+        let boundary_count = config.edge_case_count.max(3); // reuse edge_case_count as default
+        for competitor in competitors {
+            let boundary = generate_boundary_prompts(skill, competitor, boundary_count);
+            corpus.boundary_prompts.extend(boundary);
         }
     }
 
     info!(
-        "Generated corpus for '{}': {} total prompts ({} explicit, {} implicit, {} negative, {} edge cases)",
+        "Generated corpus for '{}': {} total prompts ({} explicit, {} implicit, {} negative, {} edge cases, {} boundary)",
         skill.name,
         corpus.total_count(),
         corpus.explicit_triggers.len(),
         corpus.implicit_triggers.len(),
         corpus.negative_triggers.len(),
         corpus.edge_cases.len(),
+        corpus.boundary_prompts.len(),
     );
 
     Ok(corpus)
@@ -347,6 +364,16 @@ fn generate_placeholder_prompts(
                 Some(serde_json::json!({"type": "emoji_prompt"})),
             ),
         ],
+        PromptCategory::Boundary => vec![
+            (
+                format!("Help me with something related to {}", skill_lower),
+                Some(serde_json::json!({"type": "boundary_placeholder"})),
+            ),
+            (
+                format!("I need {} but I'm not sure", skill_lower),
+                Some(serde_json::json!({"type": "boundary_placeholder"})),
+            ),
+        ],
     };
 
     templates
@@ -360,6 +387,144 @@ fn generate_placeholder_prompts(
             metadata,
         })
         .collect()
+}
+
+/// Generate boundary prompts that are ambiguous between a target and competitor skill.
+///
+/// These prompts use overlapping keywords from both skill descriptions to create
+/// inputs that could reasonably trigger either skill.
+pub fn generate_boundary_prompts(
+    target: &Skill,
+    competitor: &Skill,
+    count: usize,
+) -> Vec<Prompt> {
+    let target_desc = target.description.as_deref().unwrap_or(&target.name);
+    let competitor_desc = competitor.description.as_deref().unwrap_or(&competitor.name);
+
+    // Tokenize both descriptions to find overlapping keywords
+    let target_words = extract_keywords(target_desc);
+    let competitor_words = extract_keywords(competitor_desc);
+
+    // Also include triggers as keywords
+    let target_trigger_words: std::collections::HashSet<String> = target
+        .metadata
+        .triggers
+        .iter()
+        .flat_map(|t| t.to_lowercase().split_whitespace().map(String::from).collect::<Vec<_>>())
+        .collect();
+    let competitor_trigger_words: std::collections::HashSet<String> = competitor
+        .metadata
+        .triggers
+        .iter()
+        .flat_map(|t| t.to_lowercase().split_whitespace().map(String::from).collect::<Vec<_>>())
+        .collect();
+
+    let all_target: std::collections::HashSet<String> =
+        target_words.union(&target_trigger_words).cloned().collect();
+    let all_competitor: std::collections::HashSet<String> =
+        competitor_words.union(&competitor_trigger_words).cloned().collect();
+
+    // Find overlapping keywords
+    let overlap: Vec<&String> = all_target.intersection(&all_competitor).collect();
+
+    // Also collect unique keywords from each side for mixing
+    let target_unique: Vec<&String> = all_target.difference(&all_competitor).collect();
+    let competitor_unique: Vec<&String> = all_competitor.difference(&all_target).collect();
+
+    let metadata = Some(serde_json::json!({
+        "competitor": competitor.name,
+        "overlap_keywords": overlap.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+    }));
+
+    // Generate prompts by combining keywords from both skills
+    let templates = build_boundary_templates(&overlap, &target_unique, &competitor_unique, &target.name, &competitor.name);
+
+    templates
+        .into_iter()
+        .take(count)
+        .map(|text| Prompt {
+            text,
+            category: PromptCategory::Boundary,
+            expected_trigger: true, // ambiguous -- target should ideally still trigger
+            generated_by: "boundary_generator".to_string(),
+            metadata: metadata.clone(),
+        })
+        .collect()
+}
+
+/// Extract meaningful keywords from text (lowercase, no stop words).
+fn extract_keywords(text: &str) -> std::collections::HashSet<String> {
+    const STOP_WORDS: &[&str] = &[
+        "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this",
+        "that", "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have",
+        "has", "had", "do", "does", "did", "will", "would", "could", "should", "can", "may",
+        "might", "shall",
+    ];
+
+    let stop: std::collections::HashSet<&str> = STOP_WORDS.iter().copied().collect();
+
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && w.len() > 2 && !stop.contains(w))
+        .map(|w| w.to_string())
+        .collect()
+}
+
+/// Build boundary prompt templates from overlapping and unique keywords.
+fn build_boundary_templates(
+    overlap: &[&String],
+    target_unique: &[&String],
+    competitor_unique: &[&String],
+    target_name: &str,
+    competitor_name: &str,
+) -> Vec<String> {
+    let mut prompts = Vec::new();
+
+    // Template 1: Use overlapping keywords directly
+    if !overlap.is_empty() {
+        let kw_list = overlap
+            .iter()
+            .take(3)
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        prompts.push(format!("Help me with {} please", kw_list));
+        prompts.push(format!("I need to {}", kw_list));
+        prompts.push(format!("Can you {} for me?", kw_list));
+    }
+
+    // Template 2: Mix target and competitor keywords
+    if let (Some(tw), Some(cw)) = (target_unique.first(), competitor_unique.first()) {
+        prompts.push(format!("I want to {} and also {}", tw, cw));
+        prompts.push(format!("How do I {} while doing {}?", tw, cw));
+    }
+
+    // Template 3: Reference both skill concepts without naming them
+    prompts.push(format!(
+        "I'm not sure if I need {} or {} for this task",
+        target_name.to_lowercase(),
+        competitor_name.to_lowercase()
+    ));
+    prompts.push(format!(
+        "Something between {} and {}",
+        target_name.to_lowercase(),
+        competitor_name.to_lowercase()
+    ));
+
+    // Template 4: Generic ambiguous prompts using any available keywords
+    let all_kw: Vec<&str> = overlap
+        .iter()
+        .chain(target_unique.iter().take(1))
+        .chain(competitor_unique.iter().take(1))
+        .map(|s| s.as_str())
+        .collect();
+
+    if !all_kw.is_empty() {
+        prompts.push(format!("/{}", all_kw[0]));
+        prompts.push(format!("Please handle {}", all_kw.join(" and ")));
+    }
+
+    prompts
 }
 
 /// System prompt for generating explicit triggers

@@ -29,6 +29,7 @@ pub fn load_corpus(path: &Path, skill_name: &str) -> Result<Corpus, CorpusError>
     let mut implicit = Vec::new();
     let mut negative = Vec::new();
     let mut edge_cases = Vec::new();
+    let mut boundary = Vec::new();
 
     for line in reader.lines() {
         let line = line?;
@@ -45,6 +46,7 @@ pub fn load_corpus(path: &Path, skill_name: &str) -> Result<Corpus, CorpusError>
             crate::types::PromptCategory::Implicit => implicit.push(prompt),
             crate::types::PromptCategory::Negative => negative.push(prompt),
             crate::types::PromptCategory::EdgeCase => edge_cases.push(prompt),
+            crate::types::PromptCategory::Boundary => boundary.push(prompt),
         }
     }
 
@@ -54,6 +56,7 @@ pub fn load_corpus(path: &Path, skill_name: &str) -> Result<Corpus, CorpusError>
         implicit_triggers: implicit,
         negative_triggers: negative,
         edge_cases,
+        boundary_prompts: boundary,
     })
 }
 
@@ -87,6 +90,7 @@ mod tests {
                 metadata: None,
             }],
             edge_cases: vec![],
+            boundary_prompts: vec![],
         }
     }
 

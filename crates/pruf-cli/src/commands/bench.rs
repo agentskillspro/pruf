@@ -1,6 +1,7 @@
 //! Benchmark command - test a skill across prompts and models to find boundaries
 
 use anyhow::{Context, Result};
+use pruf_core::SkillArena;
 use pruf_harness::{HarnessConfig, HarnessType};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -12,6 +13,8 @@ pub async fn run(
     iterations: usize,
     harness_name: String,
     models: Option<Vec<String>>,
+    skills_dir: Option<PathBuf>,
+    compete_with: Option<Vec<PathBuf>>,
     json: bool,
 ) -> Result<()> {
     // 1. Read and parse the SKILL.md file
@@ -20,10 +23,14 @@ pub async fn run(
     let skill = pruf_core::parse_skill(&content)
         .with_context(|| format!("Failed to parse skill: {}", skill_path.display()))?;
 
-    // 2. Build prompt list
+    // 2. Build the skill arena (competition set)
+    let arena = build_arena(&skill_path, &skills_dir, &compete_with)?;
+    let has_competition = arena.as_ref().is_some_and(|a| !a.competitors.is_empty());
+
+    // 3. Build prompt list
     let prompts = build_prompt_list(&skill, prompt, prompts_file)?;
 
-    // 3. Build model list (single model if none specified)
+    // 4. Build model list (single model if none specified)
     let model_list: Vec<Option<String>> = match models {
         Some(ms) if !ms.is_empty() => ms.into_iter().map(Some).collect(),
         _ => vec![None], // default model
@@ -33,8 +40,8 @@ pub async fn run(
         .parse()
         .with_context(|| format!("Unknown harness: {}", harness_name))?;
 
-    // 4. Single model mode -- simple stats like before
-    if model_list.len() == 1 && prompts.len() == 1 {
+    // 5. Simple mode (no competition, single prompt+model)
+    if !has_competition && model_list.len() == 1 && prompts.len() == 1 {
         return run_simple(
             &skill,
             &prompts[0],
@@ -46,9 +53,18 @@ pub async fn run(
         .await;
     }
 
-    // 5. Matrix mode: prompts x models
+    // 6. Competition / Matrix mode
+    let arena_ref = arena.as_ref();
+
     if !json {
         println!("\x1b[1mBenchmark: {}\x1b[0m", skill.name);
+        if let Some(a) = arena_ref {
+            println!(
+                "Competition: {} competitors ({})",
+                a.competitors.len(),
+                a.competitors.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")
+            );
+        }
         println!("Harness: {}", harness_type);
         println!(
             "Matrix: {} prompts x {} models x {} iterations",
@@ -84,11 +100,37 @@ pub async fn run(
             let mut total_latency = 0u64;
             let mut total_tokens = 0usize;
             let mut errors = 0usize;
+            let mut chosen_skills: Vec<String> = Vec::new();
 
             for _ in 0..iterations {
-                match harness.execute_skill(&skill, prompt_text).await {
+                // Build the prompt: use arena (multi-skill) if available, otherwise single-skill
+                let exec_prompt = if let Some(a) = arena_ref {
+                    a.build_arena_prompt(prompt_text)
+                } else {
+                    prompt_text.clone()
+                };
+
+                match harness.execute_skill(&skill, &exec_prompt).await {
                     Ok(result) => {
-                        if result.triggered {
+                        // In competition mode, check which skill was chosen
+                        if let Some(a) = arena_ref {
+                            let choice = a.detect_chosen_skill(&result.output);
+                            match &choice {
+                                pruf_core::SkillChoice::Target => {
+                                    triggered_count += 1;
+                                    chosen_skills.push(skill.name.clone());
+                                }
+                                pruf_core::SkillChoice::Competitor(name) => {
+                                    chosen_skills.push(name.clone());
+                                }
+                                pruf_core::SkillChoice::None => {
+                                    chosen_skills.push("(none)".to_string());
+                                }
+                                pruf_core::SkillChoice::Ambiguous => {
+                                    chosen_skills.push("(ambiguous)".to_string());
+                                }
+                            }
+                        } else if result.triggered {
                             triggered_count += 1;
                         }
                         total_latency += result.latency_ms;
@@ -101,6 +143,17 @@ pub async fn run(
             }
 
             let successful = iterations - errors;
+            let chosen = if !chosen_skills.is_empty() {
+                // Most common choice
+                let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                for s in &chosen_skills {
+                    *counts.entry(s.as_str()).or_insert(0) += 1;
+                }
+                counts.into_iter().max_by_key(|(_, c)| *c).map(|(s, _)| s.to_string())
+            } else {
+                None
+            };
+
             let cell = CellResult {
                 model: model_label.to_string(),
                 prompt: prompt_text.clone(),
@@ -122,25 +175,30 @@ pub async fn run(
                     0.0
                 },
                 errors,
+                chosen_skill: chosen.clone(),
             };
 
             if !json {
-                let icon = if cell.trigger_rate >= 1.0 {
-                    "\x1b[32m✓\x1b[0m"
+                let (icon, suffix) = if has_competition {
+                    match &cell.chosen_skill {
+                        Some(name) if *name == skill.name => ("\x1b[32m✓\x1b[0m", format!(" → {}", name)),
+                        Some(name) => ("\x1b[31m✗\x1b[0m", format!(" → {}", name)),
+                        None => ("\x1b[33m?\x1b[0m", String::new()),
+                    }
+                } else if cell.trigger_rate >= 1.0 {
+                    ("\x1b[32m✓\x1b[0m", String::new())
                 } else if cell.trigger_rate > 0.0 {
-                    "\x1b[33m~\x1b[0m"
-                } else if cell.errors == iterations {
-                    "\x1b[31m!\x1b[0m"
+                    ("\x1b[33m~\x1b[0m", String::new())
                 } else {
-                    "\x1b[31m✗\x1b[0m"
+                    ("\x1b[31m✗\x1b[0m", String::new())
                 };
                 println!(
-                    "  {} {:30} │ {:30} │ {:.1}s │ {} tokens",
+                    "  {} {:30} │ {:15} │ {:.1}s{}",
                     icon,
                     truncate(prompt_text, 30),
-                    model_label,
+                    truncate(model_label, 15),
                     cell.avg_latency_ms / 1000.0,
-                    cell.avg_tokens as usize,
+                    suffix,
                 );
             }
 
@@ -457,6 +515,57 @@ struct CellResult {
     avg_latency_ms: f64,
     avg_tokens: f64,
     errors: usize,
+    chosen_skill: Option<String>,
+}
+
+/// Build the skill arena from --skills-dir or --compete-with args
+fn build_arena(
+    target_path: &PathBuf,
+    skills_dir: &Option<PathBuf>,
+    compete_with: &Option<Vec<PathBuf>>,
+) -> Result<Option<SkillArena>> {
+    // Try --skills-dir first
+    if let Some(dir) = skills_dir {
+        let arena = SkillArena::from_directory(target_path, dir)
+            .with_context(|| format!("Failed to load skills from {}", dir.display()))?;
+        if !arena.competitors.is_empty() {
+            return Ok(Some(arena));
+        }
+    }
+
+    // Try --compete-with
+    if let Some(paths) = compete_with {
+        let target_content = std::fs::read_to_string(target_path)?;
+        let target = pruf_core::parse_skill(&target_content)?;
+        let mut competitors = Vec::new();
+        for p in paths {
+            let content = std::fs::read_to_string(p)
+                .with_context(|| format!("Failed to read competitor: {}", p.display()))?;
+            if let Ok(skill) = pruf_core::parse_skill(&content) {
+                competitors.push(skill);
+            }
+        }
+        if !competitors.is_empty() {
+            return Ok(Some(SkillArena { target, competitors }));
+        }
+    }
+
+    // Try auto-discover from ~/.claude/skills/
+    if skills_dir.is_none() && compete_with.is_none() {
+        if let Some(home) = dirs::home_dir() {
+            let claude_skills = home.join(".claude").join("skills");
+            if claude_skills.exists() {
+                let arena = SkillArena::from_directory(target_path, &claude_skills).ok();
+                if let Some(a) = arena {
+                    if !a.competitors.is_empty() {
+                        return Ok(Some(a));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(None)
 }
 
 #[derive(Serialize)]

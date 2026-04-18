@@ -31,7 +31,7 @@ pub mod types;
 
 pub use config::CorpusConfig;
 pub use error::CorpusError;
-pub use generator::generate_corpus;
+pub use generator::{generate_boundary_prompts, generate_corpus};
 pub use storage::{load_corpus, save_corpus};
 pub use diversity::{score_diversity, DiversityReport};
 pub use types::{Corpus, Prompt, PromptCategory};
