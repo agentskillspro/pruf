@@ -1,0 +1,34 @@
+[package]
+name = "pruf-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "CLI for Pruf - skill validation and debugging"
+keywords = ["cli", "ai", "skills", "validation"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "pruf"
+path = "src/main.rs"
+
+[dependencies]
+pruf-core.workspace = true
+pruf-harness.workspace = true
+pruf-corpus.workspace = true
+pruf-mcp.workspace = true
+tokio.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dirs.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+tempfile.workspace = true

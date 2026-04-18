@@ -1,0 +1,23 @@
+[package]
+name = "pruf-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Test corpus generation for Pruf - creates test prompts for skill validation"
+keywords = ["ai", "skills", "testing", "corpus"]
+categories = ["development-tools", "testing"]
+
+[dependencies]
+pruf-core.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

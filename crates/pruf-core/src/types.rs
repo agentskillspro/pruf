@@ -1,0 +1,212 @@
+//! Core types for Pruf
+
+use serde::{Deserialize, Serialize};
+
+/// Parsed skill from SKILL.md
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Skill {
+    /// Skill name (from frontmatter or first heading)
+    pub name: String,
+
+    /// Skill description
+    pub description: Option<String>,
+
+    /// Skill author
+    pub author: Option<String>,
+
+    /// Skill version
+    pub version: Option<String>,
+
+    /// Full markdown content
+    pub content: String,
+
+    /// Parsed metadata from frontmatter
+    pub metadata: SkillMetadata,
+
+    /// Token count
+    pub token_count: usize,
+}
+
+/// Metadata extracted from SKILL.md frontmatter
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SkillMetadata {
+    /// Skill triggers (keywords that should activate the skill)
+    pub triggers: Vec<String>,
+
+    /// Tools the skill requires
+    pub tools: Vec<String>,
+
+    /// Environment variables needed
+    pub env_vars: Vec<String>,
+
+    /// Dependencies on other skills
+    pub dependencies: Vec<String>,
+
+    /// Tags for categorization
+    pub tags: Vec<String>,
+
+    /// Custom metadata fields
+    #[serde(flatten)]
+    pub custom: std::collections::HashMap<String, serde_json::Value>,
+}
+
+/// Result of tracing a skill execution
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TraceResult {
+    /// Whether the skill was triggered
+    pub triggered: bool,
+
+    /// Why the skill triggered (or didn't)
+    pub trigger_reason: Option<String>,
+
+    /// Context that was injected into the skill
+    pub context_injected: Vec<String>,
+
+    /// Number of tokens consumed
+    pub tokens_consumed: usize,
+
+    /// Skill output
+    pub output: String,
+
+    /// Skills that received output from this skill
+    pub downstream_skills: Vec<String>,
+
+    /// Execution latency in milliseconds
+    pub latency_ms: u64,
+
+    /// Full decision trace
+    pub decision_trace: Vec<DecisionNode>,
+}
+
+/// A single decision node in the execution trace
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecisionNode {
+    /// Step name
+    pub step: String,
+
+    /// Outcome of this step
+    pub outcome: DecisionOutcome,
+
+    /// Reason for the outcome
+    pub reason: String,
+
+    /// Additional metadata
+    pub metadata: std::collections::HashMap<String, serde_json::Value>,
+}
+
+/// Outcome of a decision step
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DecisionOutcome {
+    Pass,
+    Fail,
+    Skip,
+}
+
+/// Diagnosis of why a skill didn't fire
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiagnoseResult {
+    /// The failure mode detected
+    pub failure_mode: FailureMode,
+
+    /// Human-readable explanation
+    pub explanation: String,
+
+    /// Semantic overlap score (0.0 - 1.0)
+    pub semantic_overlap_score: f64,
+
+    /// Skills that competed for the trigger
+    pub competing_skills: Vec<String>,
+
+    /// Suggested rewrite for the skill description
+    pub suggested_rewrite: Option<String>,
+}
+
+/// Why a skill didn't fire
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureMode {
+    /// Skill description doesn't match the prompt
+    DescriptionMismatch,
+
+    /// Another skill took priority
+    TriggerCollision,
+
+    /// Skill exceeded token budget
+    TokenBudgetExceeded,
+
+    /// Agent deliberately chose not to trigger
+    AgentChoseNotTo,
+
+    /// SKILL.md has syntax errors
+    SyntaxError,
+
+    /// Unknown failure mode
+    Unknown,
+}
+
+/// Result of comparing two skill versions
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompareResult {
+    /// Results for version 1
+    pub v1_results: Vec<SkillResult>,
+
+    /// Results for version 2
+    pub v2_results: Vec<SkillResult>,
+
+    /// Comparison metrics
+    pub comparison: CompareMetrics,
+
+    /// Recommendation
+    pub recommendation: Recommendation,
+
+    /// Reasoning for the recommendation
+    pub reasoning: String,
+}
+
+/// Result of a single skill execution
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillResult {
+    /// Prompt used
+    pub prompt: String,
+
+    /// Whether the skill triggered
+    pub triggered: bool,
+
+    /// Quality score (0-100)
+    pub quality_score: u8,
+
+    /// Tokens used
+    pub tokens_used: usize,
+
+    /// Latency in milliseconds
+    pub latency_ms: u64,
+
+    /// Output produced
+    pub output: String,
+}
+
+/// Comparison metrics between two skill versions
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompareMetrics {
+    /// Change in trigger rate (percentage points)
+    pub trigger_rate_delta: f64,
+
+    /// Change in quality score
+    pub quality_score_delta: f64,
+
+    /// Change in token cost
+    pub token_cost_delta: i64,
+
+    /// Change in latency (ms)
+    pub latency_delta_ms: i64,
+}
+
+/// Recommendation from comparison
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Recommendation {
+    V1,
+    V2,
+    Inconclusive,
+}

@@ -1,0 +1,24 @@
+[package]
+name = "pruf-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Core library for Pruf - SKILL.md parsing, linting, and tracing"
+keywords = ["ai", "skills", "parsing", "linting"]
+categories = ["development-tools"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+pulldown-cmark.workspace = true
+yaml-rust2.workspace = true
+regex.workspace = true
+tiktoken-rs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
