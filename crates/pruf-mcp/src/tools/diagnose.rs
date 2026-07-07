@@ -103,7 +103,7 @@ pub async fn handle(
     let suggested_rewrite = build_suggested_rewrite(description_text, &params.prompt);
 
     // Serialise the failure_mode using serde to get the snake_case string
-    let failure_mode_str = serde_json::to_value(&failure_mode)
+    let failure_mode_str = serde_json::to_value(failure_mode)
         .unwrap_or(serde_json::Value::String("unknown".to_string()));
 
     Ok(serde_json::json!({

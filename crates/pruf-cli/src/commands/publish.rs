@@ -42,12 +42,11 @@ fn parse_skill_md(content: &str) -> (String, String) {
 
     for line in content.lines() {
         let trimmed = line.trim();
-        if name.is_empty() {
-            if let Some(h1) = trimmed.strip_prefix("# ") {
+        if name.is_empty()
+            && let Some(h1) = trimmed.strip_prefix("# ") {
                 name = h1.trim().to_string();
                 continue;
             }
-        }
         if !name.is_empty() && description.is_empty() && !trimmed.is_empty() {
             description = trimmed.to_string();
         }

@@ -56,10 +56,10 @@ pub async fn handle(
 
     if params.include_runtime {
         // TODO: Implement runtime smoke tests
-        if let Some(content) = response.get_mut("content") {
-            if let Some(arr) = content.as_array_mut() {
-                if let Some(first) = arr.first_mut() {
-                    if let Some(text) = first.get_mut("text") {
+        if let Some(content) = response.get_mut("content")
+            && let Some(arr) = content.as_array_mut()
+                && let Some(first) = arr.first_mut()
+                    && let Some(text) = first.get_mut("text") {
                         let mut obj: serde_json::Value =
                             serde_json::from_str(text.as_str().unwrap()).unwrap();
                         obj["runtime_analysis"] = serde_json::json!({
@@ -70,9 +70,6 @@ pub async fn handle(
                         });
                         *text = serde_json::Value::String(serde_json::to_string_pretty(&obj).unwrap());
                     }
-                }
-            }
-        }
     }
 
     Ok(response)

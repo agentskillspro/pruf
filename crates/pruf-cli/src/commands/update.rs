@@ -93,11 +93,10 @@ pub async fn run(skill_name: Option<String>, json: bool) -> Result<()> {
         record.skills.clone()
     };
 
-    if skills_to_check.is_empty() {
-        if let Some(ref name) = skill_name {
+    if skills_to_check.is_empty()
+        && let Some(ref name) = skill_name {
             anyhow::bail!("Skill '{}' is not installed.", name);
         }
-    }
 
     let client = reqwest::Client::new();
     let mut updated: Vec<serde_json::Value> = Vec::new();

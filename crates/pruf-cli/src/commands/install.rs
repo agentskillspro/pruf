@@ -145,13 +145,12 @@ async fn download_skill_file(git_url: &str, file_path: &str) -> Result<String> {
         .args(["archive", "--remote", git_url, "HEAD", file_path])
         .output();
 
-    if let Ok(o) = output {
-        if o.status.success() {
+    if let Ok(o) = output
+        && o.status.success() {
             // git archive outputs a tar; extract the file content
             // Fall through to raw URL approach for simplicity
             let _ = o;
         }
-    }
 
     // Build a raw file URL for common hosts
     let raw_url = if git_url.contains("github.com") {

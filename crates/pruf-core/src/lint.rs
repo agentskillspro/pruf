@@ -245,11 +245,10 @@ fn calculate_quality_score(skill: &Skill, errors: &[LintError], warnings: &[Lint
     }
 
     // Bonus for moderate description length
-    if let Some(desc) = &skill.description {
-        if (50..=200).contains(&desc.len()) {
+    if let Some(desc) = &skill.description
+        && (50..=200).contains(&desc.len()) {
             score += 5;
         }
-    }
 
     score.clamp(0, 100) as u8
 }

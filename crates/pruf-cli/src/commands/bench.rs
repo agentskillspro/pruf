@@ -551,19 +551,17 @@ fn build_arena(
     }
 
     // Try auto-discover from ~/.claude/skills/
-    if skills_dir.is_none() && compete_with.is_none() {
-        if let Some(home) = dirs::home_dir() {
+    if skills_dir.is_none() && compete_with.is_none()
+        && let Some(home) = dirs::home_dir() {
             let claude_skills = home.join(".claude").join("skills");
             if claude_skills.exists() {
                 let arena = SkillArena::from_directory(target_path, &claude_skills).ok();
-                if let Some(a) = arena {
-                    if !a.competitors.is_empty() {
+                if let Some(a) = arena
+                    && !a.competitors.is_empty() {
                         return Ok(Some(a));
                     }
-                }
             }
         }
-    }
 
     Ok(None)
 }

@@ -193,16 +193,14 @@ fn find_competing_skills(skill_path: &PathBuf, prompt: &str) -> Result<Vec<Strin
     // Walk the directory looking for SKILL.md files
     for entry in walkdir(search_dir)? {
         // Skip the skill we're diagnosing
-        if let Some(ref canonical) = canonical_skill {
-            if let Ok(entry_canonical) = entry.canonicalize() {
-                if entry_canonical == *canonical {
+        if let Some(ref canonical) = canonical_skill
+            && let Ok(entry_canonical) = entry.canonicalize()
+                && entry_canonical == *canonical {
                     continue;
                 }
-            }
-        }
 
-        if let Ok(content) = std::fs::read_to_string(&entry) {
-            if let Ok(other_skill) = parse_skill(&content) {
+        if let Ok(content) = std::fs::read_to_string(&entry)
+            && let Ok(other_skill) = parse_skill(&content) {
                 let other_desc = other_skill.description.as_deref().unwrap_or("");
                 let overlap = semantic_overlap(other_desc, prompt);
 
@@ -214,7 +212,6 @@ fn find_competing_skills(skill_path: &PathBuf, prompt: &str) -> Result<Vec<Strin
                     ));
                 }
             }
-        }
     }
 
     Ok(competitors)

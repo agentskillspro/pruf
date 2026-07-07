@@ -166,7 +166,7 @@ async fn generate_category_prompts(
     }
 
     // Distribute count across models for diversity
-    let per_model = (count + models.len() - 1) / models.len();
+    let per_model = count.div_ceil(models.len());
 
     for model in models {
         let remaining = count.saturating_sub(all_prompts.len());

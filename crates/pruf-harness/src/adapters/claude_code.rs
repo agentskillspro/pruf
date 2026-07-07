@@ -146,13 +146,13 @@ impl Harness for ClaudeCodeHarness {
 
             let tokens = json
                 .get("usage")
-                .and_then(|u| {
+                .map(|u| {
                     let input = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
                     let output = u
                         .get("output_tokens")
                         .and_then(|v| v.as_u64())
                         .unwrap_or(0);
-                    Some(input + output)
+                    input + output
                 })
                 .unwrap_or(0) as usize;
 
