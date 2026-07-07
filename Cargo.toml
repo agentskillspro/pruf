@@ -6,6 +6,7 @@ members = [
     "crates/pruf-mcp",
     "crates/pruf-harness",
     "crates/pruf-corpus",
+    "crates/pruf-wasm",
 ]
 
 [workspace.package]
@@ -13,7 +14,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["Pruf Contributors"]
-repository = "https://github.com/pruf-dev/pruf"
+repository = "https://github.com/claudeskillspro/pruf"
 description = "Skill validation and debugging tool for AI agent skills"
 keywords = ["ai", "agents", "skills", "mcp", "validation"]
 categories = ["development-tools", "testing"]
@@ -49,8 +50,8 @@ tempfile = "3.13"
 assert_cmd = "2.0"
 predicates = "3.1"
 
-# Internal crates
-pruf-core = { path = "crates/pruf-core" }
-pruf-harness = { path = "crates/pruf-harness" }
-pruf-corpus = { path = "crates/pruf-corpus" }
-pruf-mcp = { path = "crates/pruf-mcp" }
+# Internal crates (version required alongside path for `cargo publish`)
+pruf-core = { path = "crates/pruf-core", version = "0.1.0" }
+pruf-harness = { path = "crates/pruf-harness", version = "0.1.0" }
+pruf-corpus = { path = "crates/pruf-corpus", version = "0.1.0" }
+pruf-mcp = { path = "crates/pruf-mcp", version = "0.1.0" }

@@ -36,7 +36,8 @@ pub async fn run(api_key: Option<String>) -> Result<()> {
 
     let creds = Credentials {
         api_key: key,
-        endpoint: "https://pruf.dev".to_string(),
+        endpoint: std::env::var("PRUF_API_URL")
+            .unwrap_or_else(|_| "https://api.claudeskillspro.com".to_string()),
     };
 
     let path = auth::credentials_path();

@@ -1,9 +1,9 @@
 # pruf
 
-[![CI](https://github.com/pruf-dev/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/pruf-dev/pruf/actions/workflows/ci.yml)
+[![CI](https://github.com/claudeskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/claudeskillspro/pruf/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/pruf-cli.svg)](https://crates.io/crates/pruf-cli)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Docs](https://img.shields.io/badge/docs-pruf.dev-blue)](https://docs.pruf.dev)
+[![Docs](https://img.shields.io/badge/docs-ClaudeSkillPro-blue)](https://pruf.claudeskillspro.com)
 
 **56% of AI agent skills never fire. Pruf tells you why -- and fixes it.**
 
@@ -25,7 +25,7 @@ Pruf gives you the missing feedback loop: static analysis, execution tracing, fa
 - **Auto-improvement** -- LLM-powered rewriting that improves trigger rate and quality based on traced data
 - **CI/CD integration** -- Enforce quality thresholds with exit codes and GitHub Actions output
 - **MCP server** -- Expose skill validation tools via the Model Context Protocol for IDE integration
-- **Cloud matrix testing** -- Test skills across 6 harnesses and 9 models on [pruf.dev](https://pruf.dev)
+- **Cloud matrix testing** -- Test skills across 6 harnesses and 9 models on [ClaudeSkillPro](https://pruf.claudeskillspro.com)
 
 ## Installation
 
@@ -38,7 +38,7 @@ cargo install pruf-cli
 ### From source
 
 ```bash
-git clone https://github.com/pruf-dev/pruf
+git clone https://github.com/claudeskillspro/pruf
 cd pruf
 cargo build --release
 # Binary is at ./target/release/pruf
@@ -46,7 +46,7 @@ cargo build --release
 
 ### Pre-built binaries
 
-Pre-built binaries for Linux, macOS, and Windows are available on the [GitHub Releases](https://github.com/pruf-dev/pruf/releases) page.
+Pre-built binaries for Linux, macOS, and Windows are available on the [GitHub Releases](https://github.com/claudeskillspro/pruf/releases) page.
 
 ## Quick Start
 
@@ -138,12 +138,12 @@ $ pruf ci --threshold 80 --format github
 | `pruf improve <skill>` | Auto-improve a skill using LLM-powered rewriting |
 | `pruf ci [path]` | CI/CD audit with thresholds and exit codes |
 | `pruf mcp` | Start the MCP server for IDE integration |
-| `pruf login` | Authenticate with pruf.dev |
+| `pruf login` | Authenticate with ClaudeSkillPro |
 | `pruf logout` | Remove stored credentials |
-| `pruf search "<query>"` | Search for community skills on pruf.dev |
-| `pruf install <name>` | Install a skill from the pruf.dev registry |
+| `pruf search "<query>"` | Search for community skills on ClaudeSkillPro |
+| `pruf install <name>` | Install a skill from the ClaudeSkillPro registry |
 | `pruf update [name]` | Update installed skills to latest version |
-| `pruf publish [path]` | Publish a skill to pruf.dev for matrix testing |
+| `pruf publish [path]` | Publish a skill to ClaudeSkillPro for matrix testing |
 | `pruf leaderboard` | View skill and author rankings |
 | `pruf results <skill>` | Fetch matrix testing results |
 
@@ -180,11 +180,11 @@ To configure in Claude Desktop or VS Code, add to your MCP settings:
 }
 ```
 
-See the [MCP Server documentation](https://docs.pruf.dev/mcp-server/) for full setup instructions.
+See the [MCP Server documentation](https://pruf.claudeskillspro.com/mcp-server/) for full setup instructions.
 
-## Cloud Features (pruf.dev)
+## Cloud Features (ClaudeSkillPro)
 
-The local CLI works offline with a single harness. [pruf.dev](https://pruf.dev) adds matrix testing, a skill registry, and a leaderboard.
+The local CLI works offline with a single harness. [ClaudeSkillPro](https://pruf.claudeskillspro.com) adds matrix testing, a skill registry, and a leaderboard.
 
 ```bash
 # Authenticate
@@ -205,7 +205,7 @@ pruf results code-review
 pruf leaderboard
 ```
 
-| Feature | Local (free) | Cloud (pruf.dev) |
+| Feature | Local (free) | Cloud (ClaudeSkillPro) |
 |---------|:---:|:---:|
 | Static lint | Single skill | All synced skills |
 | Trace / why-not / compare | Single harness | -- |
@@ -230,7 +230,7 @@ skill/             The /pruf skill for Claude Code (pruf validates itself)
 
 The workspace is a standard Cargo workspace. `pruf-cli` depends on all other crates. `pruf-core` has no internal dependencies and can be used as a library.
 
-See the [Architecture documentation](https://docs.pruf.dev/architecture/) for details on data flow, key types, and extension points.
+See the [Architecture documentation](https://pruf.claudeskillspro.com/architecture/) for details on data flow, key types, and extension points.
 
 ## Configuration
 
@@ -295,7 +295,7 @@ MIT. See [LICENSE](LICENSE) for details.
 
 ## Links
 
-- [Documentation](https://docs.pruf.dev)
-- [Cloud Platform](https://pruf.dev)
-- [GitHub](https://github.com/pruf-dev/pruf)
+- [Documentation](https://pruf.claudeskillspro.com)
+- [Cloud Platform](https://pruf.claudeskillspro.com)
+- [GitHub](https://github.com/claudeskillspro/pruf)
 - [Crates.io](https://crates.io/crates/pruf-cli)

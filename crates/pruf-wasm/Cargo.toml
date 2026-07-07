@@ -1,0 +1,19 @@
+[package]
+name = "pruf-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "WebAssembly bindings for pruf-core — in-browser SKILL.md validation, trigger diagnosis, and token counting"
+keywords = ["ai", "skills", "wasm", "validation"]
+categories = ["development-tools", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pruf-core = { workspace = true }
+wasm-bindgen = "0.2"
+serde.workspace = true
+serde_json.workspace = true
