@@ -6,6 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "CLI for Pruf - skill validation and debugging"
+readme = "../../README.md"
 keywords = ["cli", "ai", "skills", "validation"]
 categories = ["command-line-utilities", "development-tools"]
 

@@ -8,6 +8,7 @@ repository.workspace = true
 description = "WebAssembly bindings for pruf-core — in-browser SKILL.md validation, trigger diagnosis, and token counting"
 keywords = ["ai", "skills", "wasm", "validation"]
 categories = ["development-tools", "wasm"]
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
