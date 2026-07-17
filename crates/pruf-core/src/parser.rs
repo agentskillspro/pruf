@@ -156,8 +156,8 @@ fn extract_name(markdown: &str, metadata: &SkillMetadata) -> Result<String> {
     // Look for first H1 heading
     for line in markdown.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("# ") {
-            return Ok(trimmed[2..].trim().to_string());
+        if let Some(heading) = trimmed.strip_prefix("# ") {
+            return Ok(heading.trim().to_string());
         }
     }
 

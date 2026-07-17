@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use pruf_core::{lint_skill, parse_skill, LintConfig};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub async fn run(path: PathBuf, format: String, max_tokens: Option<usize>) -> Result<()> {
     let skills = find_skills(&path)?;
@@ -81,7 +81,7 @@ fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn print_result(path: &PathBuf, name: &str, result: &pruf_core::LintResult) {
+fn print_result(path: &Path, name: &str, result: &pruf_core::LintResult) {
     let status = if result.valid { "PASS" } else { "FAIL" };
     let status_color = if result.valid { "\x1b[32m" } else { "\x1b[31m" };
 

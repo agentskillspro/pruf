@@ -116,7 +116,7 @@ pub fn suggest_rewrite(skill: &Skill, failed_prompts: &[&str]) -> RewriteSuggest
         .collect();
 
     // Prioritize keywords that appear in more prompts.
-    missing_from_desc.sort_by(|a, b| b.1.cmp(&a.1));
+    missing_from_desc.sort_by_key(|b| std::cmp::Reverse(b.1));
 
     // Keywords that are also missing from the full content are especially important
     // as trigger candidates.

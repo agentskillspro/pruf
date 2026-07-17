@@ -166,9 +166,7 @@ impl Harness for ClaudeCodeHarness {
         // 7. Determine if the skill was triggered
         //    Heuristic: the skill triggered if the process succeeded and produced non-empty output.
         //    If the skill has triggers, also check whether any trigger keyword appears in the response.
-        let triggered = if exit_code != 0 {
-            false
-        } else if response_text.trim().is_empty() {
+        let triggered = if exit_code != 0 || response_text.trim().is_empty() {
             false
         } else if skill.metadata.triggers.is_empty() {
             true

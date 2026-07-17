@@ -9,6 +9,9 @@ use crate::tools;
 /// MCP request structure
 #[derive(Debug, Deserialize)]
 struct McpRequest {
+    // Part of the JSON-RPC envelope; deserialized for protocol completeness
+    // but not otherwise inspected.
+    #[allow(dead_code)]
     jsonrpc: String,
     id: Option<serde_json::Value>,
     method: String,

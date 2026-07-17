@@ -6,6 +6,7 @@ use pruf_harness::{HarnessConfig, HarnessType};
 use serde::Serialize;
 use std::path::PathBuf;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     skill_path: PathBuf,
     prompt: Option<String>,

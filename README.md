@@ -46,7 +46,7 @@ pruf check ./skills/review/SKILL.md
 - **Version comparison** — benchmark two skill versions side by side on trigger rate, quality, latency, and token cost.
 - **Benchmarking** — profile a skill across prompts, models, and competing skills.
 - **MCP server** — expose skill validation as tools over the Model Context Protocol for AI-powered IDEs and editors.
-- **CI-friendly** — enforce quality thresholds with exit codes and GitHub Actions output; every command supports `--json`.
+- **CI-friendly** — enforce quality thresholds with exit codes and GitHub Actions output; every command emits machine-readable output (`check`/`lint`/`ci` via `--format`, other commands via `--json`).
 - **Offline, no account** — the core linting, tracing, and diagnosis run entirely on your machine.
 
 ## The confidence stack
@@ -153,7 +153,7 @@ $ pruf ci --threshold 80 --format github
 | `pruf publish [path]` | Publish a skill to ClaudeSkillPro for matrix testing |
 | `pruf leaderboard` | View skill and author rankings |
 
-All commands support `--json` for machine-readable output. Use `-v` / `--verbose` for debug logging.
+All commands emit machine-readable output: `check`, `lint`, and `ci` via `--format json` (`ci` also supports `--format github`); `trace`, `why-not`, `compare`, `bench`, and `improve` via `--json`. Use `-v` / `--verbose` for debug logging.
 
 ## MCP server
 

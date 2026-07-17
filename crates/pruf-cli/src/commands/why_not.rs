@@ -8,7 +8,7 @@
 
 use anyhow::Result;
 use pruf_core::{parse_skill, semantic_overlap, skill_overlap, DiagnoseResult, FailureMode};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Default token budget limit for a single skill.
 const TOKEN_BUDGET_LIMIT: usize = 8000;
@@ -68,7 +68,7 @@ fn diagnose(
     prompt: &str,
     overlap_score: f64,
     all: bool,
-    skill_path: &PathBuf,
+    skill_path: &Path,
 ) -> Result<(FailureMode, String)> {
     // Check description mismatch first (most common)
     if overlap_score < LOW_OVERLAP_THRESHOLD {
@@ -175,7 +175,7 @@ fn generate_suggested_rewrite(description: &str, prompt: &str) -> String {
 }
 
 /// Scan the parent directory for other SKILL.md files and find ones with overlapping triggers.
-fn find_competing_skills(skill_path: &PathBuf, prompt: &str) -> Result<Vec<String>> {
+fn find_competing_skills(skill_path: &Path, prompt: &str) -> Result<Vec<String>> {
     let mut competitors = Vec::new();
 
     // Determine the search directory: go up from the skill file to find sibling skills
@@ -251,7 +251,7 @@ fn walkdir(path: &std::path::Path) -> Result<Vec<PathBuf>> {
 
 /// Print colored diagnosis output to the terminal.
 fn print_diagnosis(
-    skill_path: &PathBuf,
+    skill_path: &Path,
     prompt: &str,
     result: &DiagnoseResult,
     suggested_rewrite: &str,

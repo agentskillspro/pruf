@@ -6,7 +6,7 @@ use pruf_core::{
     SkillResult,
 };
 use pruf_harness::{HarnessConfig, HarnessType};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool) -> Result<()> {
     // 1. Read and parse both skills
@@ -222,9 +222,10 @@ pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool)
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn print_table(
-    v1_path: &PathBuf,
-    v2_path: &PathBuf,
+    v1_path: &Path,
+    v2_path: &Path,
     quality_v1: f64,
     quality_v2: f64,
     tokens_v1: i64,
