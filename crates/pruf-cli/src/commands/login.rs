@@ -8,8 +8,9 @@ use crate::api::{Client, DevicePoll};
 use crate::auth;
 
 pub async fn run(api_key: Option<String>) -> Result<()> {
-    let base = Client::from_env()?.base().to_string();
-    let key = api_key.or_else(|| std::env::var("PRUF_API_KEY").ok().filter(|k| !k.is_empty()));
+    // Log in to wherever pruf is pointed; the saved login doesn't matter here.
+    let base = crate::api::endpoint_from_env(auth::load_credentials().as_ref());
+    let key = api_key.or_else(crate::api::env_api_key);
 
     if let Some(key) = key {
         let client = Client::new(&base, Some(key))?;

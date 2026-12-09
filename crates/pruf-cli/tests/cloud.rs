@@ -297,6 +297,159 @@ async fn update_reinstalls_newer_versions() {
     assert!(md.contains("carefully"));
 }
 
+#[tokio::test]
+async fn install_wont_replace_a_skill_pruf_didnt_install() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+    let mine = env.home.path().join(".claude/skills/code-review");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("SKILL.md"), "my own skill").unwrap();
+
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("wasn't installed by pruf"));
+    assert_eq!(
+        std::fs::read_to_string(mine.join("SKILL.md")).unwrap(),
+        "my own skill"
+    );
+
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review", "--force"]);
+    run(cmd).await.success();
+    assert_eq!(
+        std::fs::read_to_string(mine.join("SKILL.md")).unwrap(),
+        SKILL
+    );
+    // Nothing left over from staging or the swap.
+    let leftovers: Vec<_> = std::fs::read_dir(mine.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(leftovers, ["code-review"]);
+}
+
+#[tokio::test]
+async fn install_rejects_an_oversized_bundle() {
+    let env = Env::new().await;
+    let b = vec![7u8; 10 * 1024 * 1024 + 1];
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("larger than 10 MB"));
+    assert!(!env.home.path().join(".claude/skills/code-review").exists());
+}
+
+#[tokio::test]
+async fn install_errors_never_print_the_presigned_url() {
+    let env = Env::new().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/skills/code-review/download"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "version": "1.2.0",
+            "bundle_url": "http://127.0.0.1:9/bucket/x.tar.zst?X-Amz-Signature=TOPSECRET",
+            "sha256": "00",
+        })))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("couldn't reach the bundle store"))
+        .stderr(predicate::str::contains("TOPSECRET").not());
+}
+
+#[tokio::test]
+async fn update_leaves_local_edits_alone() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd).await.success();
+    let md = env.home.path().join(".claude/skills/code-review/SKILL.md");
+    std::fs::write(&md, "edited by hand").unwrap();
+
+    env.server.reset().await;
+    let b2 = bundle(&SKILL.replace("Read the diff.", "Read the diff carefully."));
+    mock_download(&env, "code-review", "1.3.0", &b2, &sha256(&b2)).await;
+    mock_latest(&env, "1.3.0").await;
+
+    let mut cmd = env.pruf();
+    cmd.arg("update");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("local changes"));
+    assert_eq!(std::fs::read_to_string(&md).unwrap(), "edited by hand");
+
+    let mut cmd = env.pruf();
+    cmd.args(["update", "--force"]);
+    run(cmd).await.success();
+    assert!(std::fs::read_to_string(&md).unwrap().contains("carefully"));
+}
+
+async fn mock_latest(env: &Env, version: &str) {
+    Mock::given(method("GET"))
+        .and(path("/v1/skills/code-review"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "slug": "code-review", "name": "Code Review", "version": version }),
+        ))
+        .mount(&env.server)
+        .await;
+}
+
+/// Each install is updated where it lives, not in whichever project you
+/// happen to run `pruf update` from.
+#[tokio::test]
+async fn update_touches_each_install_where_it_is() {
+    let env = Env::new().await;
+    let project_a = TempDir::new().unwrap();
+    let project_b = TempDir::new().unwrap();
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+
+    let mut cmd = env.pruf();
+    cmd.current_dir(project_a.path())
+        .args(["install", "code-review", "--project"]);
+    run(cmd).await.success();
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd).await.success();
+    // Project B has its own, unrelated code-review skill.
+    let b_skill = project_b.path().join(".claude/skills/code-review");
+    std::fs::create_dir_all(&b_skill).unwrap();
+    std::fs::write(b_skill.join("SKILL.md"), "project B's own").unwrap();
+
+    env.server.reset().await;
+    let b2 = bundle(&SKILL.replace("Read the diff.", "Read the diff carefully."));
+    mock_download(&env, "code-review", "1.3.0", &b2, &sha256(&b2)).await;
+    mock_latest(&env, "1.3.0").await;
+
+    let mut cmd = env.pruf();
+    cmd.current_dir(project_b.path()).arg("update");
+    run(cmd).await.success();
+
+    let read = |p: PathBuf| std::fs::read_to_string(p.join("SKILL.md")).unwrap();
+    assert!(read(project_a.path().join(".claude/skills/code-review")).contains("carefully"));
+    assert!(read(env.home.path().join(".claude/skills/code-review")).contains("carefully"));
+    assert_eq!(read(b_skill), "project B's own");
+    let record = std::fs::read_to_string(env.pruf_home.path().join("installed.json")).unwrap();
+    assert_eq!(
+        record.matches("\"version\": \"1.3.0\"").count(),
+        2,
+        "{record}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // login / logout
 // ---------------------------------------------------------------------------
@@ -667,6 +820,7 @@ async fn publish_resumes_own_unfinished_listing() {
         })))
         .mount(&env.server)
         .await;
+    mock_existing_listing(&env, json!({ "version": "1.0.0" })).await;
     Mock::given(method("PUT"))
         .and(path("/bucket/up"))
         .respond_with(ResponseTemplate::new(200))
@@ -686,8 +840,206 @@ async fn publish_resumes_own_unfinished_listing() {
     run(cmd)
         .await
         .success()
-        .stderr(predicate::str::contains("uploading the bundle again"))
+        .stderr(predicate::str::contains("uploading its bundle again"))
         .stdout(predicate::str::contains("Published code-review"));
+}
+
+/// The listing as `GET /v1/skills/code-review` returns it, with `fields` on top.
+async fn mock_existing_listing(env: &Env, fields: serde_json::Value) {
+    let mut row = json!({
+        "slug": "code-review", "name": "code-review", "version": "1.0.0",
+        "price_cents": 0, "vertical": "general", "category": "general", "private": false
+    });
+    for (k, v) in fields.as_object().unwrap() {
+        row[k] = v.clone();
+    }
+    Mock::given(method("GET"))
+        .and(path("/v1/skills/code-review"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(row))
+        .mount(&env.server)
+        .await;
+}
+
+/// A listing that exists and is ours, ready to take an upload.
+async fn mock_own_listing(env: &Env, fields: serde_json::Value) {
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "slug taken" })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "upload_url": format!("{}/bucket/up", env.server.uri())
+        })))
+        .mount(&env.server)
+        .await;
+    mock_existing_listing(env, fields).await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/up"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle/confirm"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "slug": "code-review", "version": "1.0.0", "scan": "clean" }),
+            ),
+        )
+        .mount(&env.server)
+        .await;
+}
+
+async fn uploaded(env: &Env) -> bool {
+    env.server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.method.as_str() == "PUT")
+}
+
+#[tokio::test]
+async fn republish_refuses_options_it_cannot_apply() {
+    for (args, expect) in [
+        (vec!["--private"], "--private: the listing is public"),
+        (vec!["--skill-version", "2.0.0"], "new version"),
+        (
+            vec!["--price-cents", "500"],
+            "--price-cents 500: the listing costs 0",
+        ),
+        (vec!["--vertical", "legal"], "--vertical legal"),
+    ] {
+        let env = Env::new().await;
+        let dir = env.write_skill("code-review", SKILL);
+        mock_own_listing(&env, json!({})).await;
+        let mut cmd = env.pruf();
+        cmd.arg("publish")
+            .arg(&dir)
+            .args(&args)
+            .env("PRUF_API_KEY", "aspk_pub");
+        run(cmd)
+            .await
+            .code(2)
+            .stderr(predicate::str::contains(expect))
+            .stderr(predicate::str::contains("Nothing was uploaded"));
+        assert!(!uploaded(&env).await, "{args:?} still uploaded");
+    }
+}
+
+#[tokio::test]
+async fn republish_accepts_options_that_match_the_listing() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    mock_own_listing(&env, json!({ "private": true, "version": "1.2.0" })).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish")
+        .arg(&dir)
+        .args([
+            "--private",
+            "--skill-version",
+            "1.2.0",
+            "--vertical",
+            "general",
+        ])
+        .env("PRUF_API_KEY", "aspk_pub");
+    run(cmd).await.success();
+    assert!(uploaded(&env).await);
+}
+
+#[tokio::test]
+async fn republish_wont_swap_a_published_bundle_without_replace() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("already published"))
+        .stderr(predicate::str::contains("--replace"));
+    assert!(!uploaded(&env).await);
+
+    let mut cmd = env.pruf();
+    cmd.arg("publish")
+        .arg(&dir)
+        .arg("--replace")
+        .env("PRUF_API_KEY", "aspk_pub");
+    run(cmd).await.success();
+    assert!(uploaded(&env).await);
+}
+
+#[tokio::test]
+async fn publish_refuses_files_that_look_like_secrets() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    std::fs::write(dir.join(".env"), "OPENAI_API_KEY=sk-live").unwrap();
+    std::fs::create_dir(dir.join("keys")).unwrap();
+    std::fs::write(dir.join("keys/deploy.pem"), "-----BEGIN PRIVATE KEY-----").unwrap();
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("look like secrets"))
+        .stderr(predicate::str::contains(".env"))
+        .stderr(predicate::str::contains("keys/deploy.pem"));
+    assert!(env.server.received_requests().await.unwrap().is_empty());
+
+    // Ignored files are fine, even outside a repo: they were never going to ship.
+    std::fs::write(dir.join(".gitignore"), ".env\nkeys/\n").unwrap();
+    mock_own_listing(&env, json!({})).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
+    run(cmd).await.success();
+    let reqs = env.server.received_requests().await.unwrap();
+    let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+    let raw = zstd::stream::decode_all(&put.body[..]).unwrap();
+    let mut files = Vec::new();
+    for e in tar::Archive::new(&raw[..]).entries().unwrap() {
+        files.push(e.unwrap().path().unwrap().display().to_string());
+    }
+    assert!(
+        !files
+            .iter()
+            .any(|f| f.contains(".env") || f.contains("pem")),
+        "{files:?}"
+    );
+}
+
+#[tokio::test]
+async fn publish_includes_secret_looking_files_when_told_to() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    std::fs::write(dir.join("fixture.pem"), "test certificate").unwrap();
+    mock_own_listing(&env, json!({})).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish")
+        .arg(&dir)
+        .arg("--include-sensitive-files")
+        .env("PRUF_API_KEY", "aspk_pub");
+    run(cmd).await.success();
+}
+
+#[tokio::test]
+async fn publish_dry_run_lists_files_offline() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    std::fs::write(dir.join("notes.md"), "extra").unwrap();
+    std::fs::write(dir.join(".env"), "TOKEN=x").unwrap();
+    // No account and no network needed.
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).arg("--dry-run");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("SKILL.md"))
+        .stdout(predicate::str::contains("notes.md"))
+        .stdout(predicate::str::contains(".env  (looks secret)"))
+        .stdout(predicate::str::contains("Nothing was uploaded"));
+    assert!(env.server.received_requests().await.unwrap().is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -866,4 +1218,59 @@ async fn submit_rejects_non_github_urls_and_needs_login() {
         .code(2)
         .stderr(predicate::str::contains("pruf login"));
     assert!(env.server.received_requests().await.unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Where credentials may go
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn saved_login_stays_with_its_endpoint() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        r#"{"token":"aspk_prod","endpoint":"https://api.agentskillspro.com"}"#,
+    )
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1/marketplace/search"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!([{ "slug": "x", "name": "X" }])),
+        )
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.args(["search", "x"]);
+    run(cmd).await.success().stderr(predicate::str::contains(
+        "saved login is for https://api.agentskillspro.com",
+    ));
+    let reqs = env.server.received_requests().await.unwrap();
+    assert!(
+        reqs.iter()
+            .all(|r| r.headers.get("authorization").is_none())
+    );
+
+    // An explicit key for this endpoint is used.
+    let mut cmd = env.pruf();
+    cmd.args(["search", "x"]).env("PRUF_API_KEY", "aspk_dev");
+    run(cmd).await.success();
+    let reqs = env.server.received_requests().await.unwrap();
+    assert_eq!(
+        reqs.last().unwrap().headers.get("authorization").unwrap(),
+        "Bearer aspk_dev"
+    );
+}
+
+#[tokio::test]
+async fn plain_http_is_refused_off_this_machine() {
+    let env = Env::new().await;
+    let mut cmd = env.pruf();
+    cmd.args(["search", "x"])
+        .env("PRUF_API_URL", "http://api.example.com")
+        .env("PRUF_API_KEY", "aspk_x")
+        .env_remove("PRUF_ALLOW_HTTP");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("plain HTTP"));
 }
