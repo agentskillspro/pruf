@@ -27,6 +27,7 @@ pub async fn run(
         config = config.model(m);
     }
     let harness = pruf_harness::create_harness(harness_type, config);
+    crate::commands::warn_if_experimental(harness_type);
 
     // 3. Check harness availability
     if !harness.is_available().await {
@@ -106,7 +107,7 @@ fn print_trace(skill_name: &str, prompt: &str, trace: &pruf_core::TraceResult) {
     }
 
     if !trace.context_injected.is_empty() {
-        println!("Context injected:");
+        println!("Run:");
         for ctx in &trace.context_injected {
             println!("  - {}", ctx);
         }

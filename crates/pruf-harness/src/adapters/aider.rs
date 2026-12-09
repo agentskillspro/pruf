@@ -147,6 +147,7 @@ impl Harness for AiderHarness {
             tokens_used,
             latency_ms,
             trace: None,
+            invoked_skills: Vec::new(),
         })
     }
 

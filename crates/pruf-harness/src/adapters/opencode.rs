@@ -205,6 +205,7 @@ impl Harness for OpencodeHarness {
             tokens_used,
             latency_ms,
             trace: None,
+            invoked_skills: Vec::new(),
         })
     }
 

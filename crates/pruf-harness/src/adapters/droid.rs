@@ -143,6 +143,7 @@ impl Harness for DroidHarness {
             tokens_used,
             latency_ms,
             trace: None,
+            invoked_skills: Vec::new(),
         })
     }
 

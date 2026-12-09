@@ -85,11 +85,17 @@ pub async fn run(
     for model_opt in &model_list {
         let model_label = model_opt.as_deref().unwrap_or("default");
 
-        let config = match model_opt {
+        let mut config = match model_opt {
             Some(m) => HarnessConfig::default().model(m.clone()),
             None => HarnessConfig::default(),
         };
+        // Agents that report invocations get the rivals installed for real.
+        let real_competition = harness_type.measures_invocation();
+        if real_competition && let Some(a) = arena_ref {
+            config.competitors = a.competitors.clone();
+        }
         let harness = pruf_harness::create_harness(harness_type, config);
+        crate::commands::warn_if_experimental(harness_type);
 
         if !harness.is_available().await {
             if !json {
@@ -110,17 +116,20 @@ pub async fn run(
 
             for _ in 0..iterations {
                 // Build the prompt: use arena (multi-skill) if available, otherwise single-skill
-                let exec_prompt = if let Some(a) = arena_ref {
-                    a.build_arena_prompt(prompt_text)
-                } else {
-                    prompt_text.clone()
+                let exec_prompt = match arena_ref {
+                    Some(a) if !real_competition => a.build_arena_prompt(prompt_text),
+                    _ => prompt_text.clone(),
                 };
 
                 match harness.execute_skill(&skill, &exec_prompt).await {
                     Ok(result) => {
                         // In competition mode, check which skill was chosen
                         if let Some(a) = arena_ref {
-                            let choice = a.detect_chosen_skill(&result.output);
+                            let choice = if real_competition {
+                                choice_from_invocations(&skill.name, &result.invoked_skills)
+                            } else {
+                                a.detect_chosen_skill(&result.output)
+                            };
                             match &choice {
                                 pruf_core::SkillChoice::Target => {
                                     triggered_count += 1;
@@ -416,6 +425,7 @@ async fn run_simple(
         None => HarnessConfig::default(),
     };
     let harness = pruf_harness::create_harness(harness_type, config);
+    crate::commands::warn_if_experimental(harness_type);
 
     if !harness.is_available().await {
         anyhow::bail!("Harness '{}' is not available.", harness_type);
@@ -470,7 +480,7 @@ async fn run_simple(
 
     let n = latencies.len();
     let mut sorted = latencies.clone();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    sorted.sort_by(|a, b| a.total_cmp(b));
 
     if json {
         println!(
@@ -596,4 +606,15 @@ struct BenchReport {
     harness: String,
     matrix: Vec<CellResult>,
     summary: Option<serde_json::Value>,
+}
+
+/// Which skill won, from the skills the agent actually invoked.
+fn choice_from_invocations(target: &str, invoked: &[String]) -> pruf_core::SkillChoice {
+    if invoked.iter().any(|s| s == target) {
+        pruf_core::SkillChoice::Target
+    } else if let Some(first) = invoked.first() {
+        pruf_core::SkillChoice::Competitor(first.clone())
+    } else {
+        pruf_core::SkillChoice::None
+    }
 }

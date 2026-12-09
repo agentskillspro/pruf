@@ -54,3 +54,40 @@ pub fn rewrite(content: &str, failed_prompts_json: &str) -> Result<String, JsVal
     let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
     serde_json::to_string(&suggest_rewrite(&skill, &refs)).map_err(err)
 }
+
+/// Explain whether a skill will fire for a prompt — the same diagnosis as
+/// `pruf why-not`. Returns `{ diagnosis, threshold, low_threshold }` as JSON.
+#[wasm_bindgen]
+pub fn why_not(content: &str, prompt: &str) -> Result<String, JsValue> {
+    use pruf_core::diagnose::{LOW_OVERLAP_THRESHOLD, OVERLAP_THRESHOLD};
+    let skill = parse_skill(content).map_err(err)?;
+    let diagnosis = pruf_core::why_not(&skill, prompt, &[]);
+    serde_json::to_string(&serde_json::json!({
+        "diagnosis": diagnosis,
+        "threshold": OVERLAP_THRESHOLD,
+        "low_threshold": LOW_OVERLAP_THRESHOLD,
+    }))
+    .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SKILL: &str = "---\nname: code-review\ndescription: Review pull requests for bugs. Use when the user asks to review a PR.\n---\n# Review\n";
+
+    #[test]
+    fn check_returns_lint_json() {
+        let v: serde_json::Value = serde_json::from_str(&check(SKILL).unwrap()).unwrap();
+        assert_eq!(v["lint"]["valid"], true);
+        assert_eq!(v["skill"]["name"], "code-review");
+    }
+
+    #[test]
+    fn why_not_matches_cli_thresholds() {
+        let v: serde_json::Value =
+            serde_json::from_str(&why_not(SKILL, "save my changes").unwrap()).unwrap();
+        assert_eq!(v["threshold"], 0.6);
+        assert_eq!(v["diagnosis"]["failure_mode"], "description_mismatch");
+    }
+}

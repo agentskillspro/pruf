@@ -1,0 +1,176 @@
+//! Commands that drive a real agent CLI, run against a fake `claude` that
+//! speaks Claude Code's stream-json (tests/fake-agent/claude).
+#![cfg(unix)]
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use std::path::{Path, PathBuf};
+
+fn project() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/project")
+}
+
+fn fake_claude() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-agent/claude")
+}
+
+fn pruf() -> Command {
+    let home = tempfile::tempdir().unwrap().keep();
+    let mut cmd = Command::cargo_bin("pruf").unwrap();
+    cmd.current_dir(project())
+        .env("HOME", home)
+        .env("PRUF_CLAUDE_BIN", fake_claude())
+        .env_remove("FAKE_CLAUDE_NEVER_FIRE");
+    cmd
+}
+
+fn json(cmd: &mut Command) -> serde_json::Value {
+    let out = cmd.output().unwrap();
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
+}
+
+#[test]
+fn trace_reports_skill_invoked() {
+    let v = json(pruf().args([
+        "trace",
+        ".claude/skills/code-review/SKILL.md",
+        "review my PR",
+        "--json",
+    ]));
+    assert_eq!(v["triggered"], true);
+    assert_eq!(v["decision_trace"][0]["step"], "skill_loaded");
+    assert_eq!(v["decision_trace"][1]["outcome"], "pass");
+}
+
+#[test]
+fn trace_reports_skill_not_invoked() {
+    pruf()
+        .args([
+            "trace",
+            ".claude/skills/code-review/SKILL.md",
+            "save my changes",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Triggered: no"))
+        .stdout(predicate::str::contains("without invoking any skill"));
+}
+
+#[test]
+fn trace_without_agent_installed_explains() {
+    pruf()
+        .env("PRUF_CLAUDE_BIN", "/nonexistent/claude")
+        .args([
+            "trace",
+            ".claude/skills/code-review/SKILL.md",
+            "review my PR",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("not available"));
+}
+
+#[test]
+fn bench_installs_rivals_and_names_the_winner() {
+    let v = json(pruf().args([
+        "bench",
+        ".claude/skills/git-commit/SKILL.md",
+        "--prompt",
+        "commit my staged changes",
+        "--compete-with",
+        ".claude/skills/commit-helper/SKILL.md",
+        "--json",
+    ]));
+    let cell = &v["matrix"][0];
+    assert_eq!(cell["triggered"], 0);
+    assert_eq!(cell["chosen_skill"], "commit-helper");
+}
+
+#[test]
+fn bench_simple_mode_counts_fires() {
+    let v = json(pruf().args([
+        "bench",
+        ".claude/skills/code-review/SKILL.md",
+        "--prompt",
+        "review my PR",
+        "--iterations",
+        "2",
+        "--skills-dir",
+        "/nonexistent",
+        "--json",
+    ]));
+    assert!(v.to_string().contains("\"trigger_rate\":1.0"), "{v}");
+}
+
+#[test]
+fn compare_runs_both_versions() {
+    let prompts = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(prompts.path(), "review my PR\nsave my changes\n").unwrap();
+    let v = json(pruf().args([
+        "compare",
+        ".claude/skills/code-review/SKILL.md",
+        ".claude/skills/pdf-tables/SKILL.md",
+        "--prompts",
+        prompts.path().to_str().unwrap(),
+        "--json",
+    ]));
+    assert!(v.get("recommendation").is_some(), "{v}");
+}
+
+#[test]
+fn improve_suggests_rewrite_for_missed_prompts() {
+    let prompts = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(prompts.path(), "check my diff for bugs\n").unwrap();
+    pruf()
+        .env("FAKE_CLAUDE_NEVER_FIRE", "1")
+        .args([
+            "improve",
+            ".claude/skills/code-review/SKILL.md",
+            "--prompts",
+            prompts.path().to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("0/1 passed"));
+}
+
+#[test]
+fn ci_harness_smoke_test_passes_and_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let skill = dir.path().join("code-review");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::copy(
+        project().join(".claude/skills/code-review/SKILL.md"),
+        skill.join("SKILL.md"),
+    )
+    .unwrap();
+    let path = dir.path().to_str().unwrap();
+
+    pruf()
+        .args(["ci", path, "--harness", "claude"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("OK"));
+
+    pruf()
+        .env("FAKE_CLAUDE_NEVER_FIRE", "1")
+        .args(["ci", path, "--harness", "claude"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("not triggered"));
+}
+
+#[test]
+fn experimental_agent_warns() {
+    pruf()
+        .args([
+            "trace",
+            ".claude/skills/code-review/SKILL.md",
+            "review my PR",
+            "--agent",
+            "aider",
+        ])
+        .assert()
+        .stderr(predicate::str::contains("experimental"));
+}

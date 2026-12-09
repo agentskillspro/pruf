@@ -98,11 +98,11 @@ fn apply_suggestion(original_content: &str, suggestion: &RewriteSuggestion) -> S
                             // End of triggers block; insert new triggers before this line.
                             in_triggers = false;
                             triggers_done = true;
-                            let last = new_fm_lines.pop().unwrap();
+                            let last = new_fm_lines.pop();
                             for trigger in &suggestion.added_triggers {
                                 new_fm_lines.push(format!("  - {}", trigger));
                             }
-                            new_fm_lines.push(last);
+                            new_fm_lines.extend(last);
                         }
                     }
                 }
@@ -180,6 +180,7 @@ pub async fn run(
     let harness_type = HarnessType::ClaudeCode;
     let config = HarnessConfig::default();
     let harness = pruf_harness::create_harness(harness_type, config);
+    crate::commands::warn_if_experimental(harness_type);
 
     let harness_available = harness.is_available().await;
     let mut failed_prompts: Vec<String> = Vec::new();
@@ -210,11 +211,10 @@ pub async fn run(
             );
         }
 
-        let threshold = 0.3;
+        let threshold = pruf_core::diagnose::OVERLAP_THRESHOLD;
         for prompt in &prompts {
             let desc_text = skill.description.as_deref().unwrap_or("");
-            let combined = format!("{} {}", desc_text, skill.metadata.triggers.join(" "));
-            let score = pruf_core::semantic_overlap(&combined, prompt);
+            let score = pruf_core::skill_overlap(desc_text, prompt, &skill.metadata.triggers);
             if score >= threshold {
                 passed_prompts.push(prompt.clone());
             } else {

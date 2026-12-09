@@ -49,6 +49,7 @@ pub async fn run(
             .parse()
             .with_context(|| format!("Unknown agent: {agent}"))?;
         let harness = pruf_harness::create_harness(harness_type, HarnessConfig::default());
+        crate::commands::warn_if_experimental(harness_type);
 
         if !harness.is_available().await {
             anyhow::bail!(

@@ -254,6 +254,7 @@ fn execution_result_fields() {
         tokens_used: 42,
         latency_ms: 1500,
         trace: None,
+        invoked_skills: Vec::new(),
     };
 
     assert!(result.triggered);
@@ -271,6 +272,7 @@ fn execution_result_not_triggered() {
         tokens_used: 0,
         latency_ms: 50,
         trace: None,
+        invoked_skills: Vec::new(),
     };
 
     assert!(!result.triggered);
@@ -286,6 +288,7 @@ fn execution_result_clone() {
         tokens_used: 100,
         latency_ms: 200,
         trace: None,
+        invoked_skills: Vec::new(),
     };
 
     let cloned = result.clone();
@@ -303,6 +306,7 @@ fn execution_result_debug() {
         tokens_used: 10,
         latency_ms: 100,
         trace: None,
+        invoked_skills: Vec::new(),
     };
     let debug_str = format!("{result:?}");
     assert!(debug_str.contains("triggered: true"));

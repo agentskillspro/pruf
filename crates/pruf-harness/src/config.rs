@@ -29,6 +29,11 @@ pub struct HarnessConfig {
 
     /// Additional arguments to pass to the harness
     pub extra_args: Vec<String>,
+
+    /// Other skills installed alongside the one under test, so they compete
+    /// for the prompt (only used by adapters that measure invocation).
+    #[serde(skip)]
+    pub competitors: Vec<pruf_core::Skill>,
 }
 
 impl Default for HarnessConfig {
@@ -41,6 +46,7 @@ impl Default for HarnessConfig {
             model: None,
             api_key: None,
             extra_args: Vec::new(),
+            competitors: Vec::new(),
         }
     }
 }

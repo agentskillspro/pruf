@@ -23,6 +23,9 @@ pub struct ExecutionResult {
 
     /// Full trace (if tracing was enabled)
     pub trace: Option<TraceResult>,
+
+    /// Skills the agent invoked, in order (empty if the adapter can't tell).
+    pub invoked_skills: Vec<String>,
 }
 
 /// Trait for agent harness adapters
