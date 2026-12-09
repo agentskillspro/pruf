@@ -3,7 +3,7 @@
 use anstream::println;
 use anyhow::{Context, Result};
 use pruf_core::{
-    CompareMetrics, CompareResult, LintConfig, Recommendation, SkillResult, lint_skill, parse_skill,
+    CompareMetrics, CompareResult, LintConfig, Recommendation, SkillResult, lint_skill, load_skill,
 };
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::{Path, PathBuf};
@@ -18,15 +18,10 @@ pub async fn run(
     let v1 = crate::discover::skill_file(v1)?;
     let v2 = crate::discover::skill_file(v2)?;
     // 1. Read and parse both skills
-    let content_v1 = std::fs::read_to_string(&v1)
-        .with_context(|| format!("Failed to read skill v1: {}", v1.display()))?;
-    let skill_v1 = parse_skill(&content_v1)
-        .with_context(|| format!("Failed to parse skill v1: {}", v1.display()))?;
-
-    let content_v2 = std::fs::read_to_string(&v2)
-        .with_context(|| format!("Failed to read skill v2: {}", v2.display()))?;
-    let skill_v2 = parse_skill(&content_v2)
-        .with_context(|| format!("Failed to parse skill v2: {}", v2.display()))?;
+    let skill_v1 =
+        load_skill(&v1).with_context(|| format!("Failed to load skill v1: {}", v1.display()))?;
+    let skill_v2 =
+        load_skill(&v2).with_context(|| format!("Failed to load skill v2: {}", v2.display()))?;
 
     // 2. Lint both skills to get quality scores
     let lint_config = LintConfig::default();

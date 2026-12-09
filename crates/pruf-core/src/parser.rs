@@ -50,6 +50,7 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
         metadata,
         token_count,
         frontmatter,
+        source_path: None,
     })
 }
 

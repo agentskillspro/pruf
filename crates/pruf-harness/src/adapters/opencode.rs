@@ -2,11 +2,11 @@
 
 use async_trait::async_trait;
 use pruf_core::Skill;
-use std::time::Instant;
 
 use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
+use crate::process;
 use crate::traits::{ExecutionResult, Harness};
 
 /// opencode harness adapter
@@ -99,26 +99,11 @@ impl Harness for OpencodeHarness {
     }
 
     async fn is_available(&self) -> bool {
-        tokio::process::Command::new(self.binary_path())
-            .arg("--version")
-            .output()
-            .await
-            .is_ok()
+        self.version().await.is_ok()
     }
 
     async fn version(&self) -> Result<String> {
-        let output = tokio::process::Command::new(self.binary_path())
-            .arg("--version")
-            .output()
-            .await?;
-
-        if output.status.success() {
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-        } else {
-            Err(HarnessError::ExecutionFailed(
-                "Failed to get version".to_string(),
-            ))
-        }
+        process::probe_version(self.binary_path()).await
     }
 
     async fn execute_skill(&self, skill: &Skill, prompt: &str) -> Result<ExecutionResult> {
@@ -133,7 +118,7 @@ impl Harness for OpencodeHarness {
         // 2. Build the full prompt with skill context
         let full_prompt = self.build_prompt(skill, prompt);
 
-        // 3. Build the opencode command: `opencode run --format json --dangerously-skip-permissions`
+        // 3. Build the opencode command: `opencode run --format json`
         let working_dir = self
             .config
             .working_dir
@@ -141,12 +126,11 @@ impl Harness for OpencodeHarness {
             .unwrap_or_else(|| tmp_dir.path().to_path_buf());
 
         let mut cmd = tokio::process::Command::new(self.binary_path());
+        // No permission bypass: anything that would need approval is refused.
         cmd.arg("run")
             .arg("--format")
             .arg("json")
-            .arg("--dangerously-skip-permissions")
-            .arg("--dir")
-            .arg(&working_dir);
+            .current_dir(&working_dir);
 
         // Set model if configured (format: provider/model)
         if let Some(ref model) = self.config.model {
@@ -161,43 +145,21 @@ impl Harness for OpencodeHarness {
         // Prompt goes last as positional argument
         cmd.arg(&full_prompt);
 
-        // Set stdio
-        cmd.stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-
         // Set environment variables
         for (key, value) in &self.config.env {
             cmd.env(key, value);
         }
 
-        // 4. Execute with timeout
-        let start = Instant::now();
-        let output = tokio::time::timeout(self.config.timeout, cmd.output())
-            .await
-            .map_err(|_| HarnessError::Timeout(self.config.timeout.as_millis() as u64))?
-            .map_err(|e| {
-                HarnessError::ExecutionFailed(format!("Failed to execute opencode: {e}"))
-            })?;
-        let latency_ms = start.elapsed().as_millis() as u64;
-
-        // 5. Process the results
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-        if !output.status.success() {
-            tracing::warn!(
-                exit_code = output.status.code().unwrap_or(-1),
-                stderr = %stderr.trim(),
-                "opencode process exited with non-zero status"
-            );
-        }
+        // 4. Run it, bounded by the timeout; a failed run is an error.
+        let run = process::run_checked(cmd, self.config.timeout, "opencode").await?;
+        let latency_ms = run.latency_ms;
+        let stdout = run.stdout;
 
         // Parse JSON output
         let (response_text, tokens_used) = self.parse_json_output(&stdout);
 
         // Determine if the skill was triggered
-        let triggered = output.status.success() && !response_text.is_empty();
+        let triggered = !response_text.is_empty();
 
         Ok(ExecutionResult {
             triggered,
@@ -206,6 +168,7 @@ impl Harness for OpencodeHarness {
             latency_ms,
             trace: None,
             invoked_skills: Vec::new(),
+            failed_invocations: Vec::new(),
         })
     }
 

@@ -444,6 +444,7 @@ This is a valid skill with a reasonable description."#;
             },
             token_count,
             frontmatter: Default::default(),
+            source_path: None,
         }
     }
 

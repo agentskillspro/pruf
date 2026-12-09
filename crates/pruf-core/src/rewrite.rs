@@ -214,6 +214,7 @@ mod tests {
             },
             token_count: 10,
             frontmatter: Default::default(),
+            source_path: None,
         }
     }
 

@@ -1,22 +1,97 @@
 #!/bin/sh
-# Stand-in for the `claude` CLI in tests. Emits Claude Code stream-json.
-# Invokes the first installed skill whose name parts (4+ chars) appear in the
-# prompt; set FAKE_CLAUDE_NEVER_FIRE=1 to never invoke a skill.
+# Stand-in for the `claude` CLI in tests. Speaks Claude Code's stream-json.
+#
+# Refuses to run without pruf's isolation flags. Invokes the first installed
+# skill (named by its SKILL.md `name:`, else its directory) with a name part
+# of 4+ chars in the prompt, skipping skills that set
+# `disable-model-invocation: true`.
+#
+#   FAKE_CLAUDE_NEVER_FIRE=1    never invoke a skill
+#   FAKE_CLAUDE_MODE=deny       the Skill call comes back as a permission error
+#   FAKE_CLAUDE_MODE=error      the run ends with is_error (as on an auth failure)
+#   FAKE_CLAUDE_MODE=malformed  the output isn't stream-json
+#   FAKE_CLAUDE_MODE=exit       a normal stream, then exit status 3
+#   FAKE_CLAUDE_RECORD=<file>   append the args and installed files to <file>
 if [ "$1" = "--version" ]; then
   echo "9.9.9 (Claude Code)"
   exit 0
 fi
-for last; do :; done
-prompt=$(printf '%s' "$last" | tr 'A-Z' 'a-z')
+
+fail() {
+  echo "fake claude: $*" >&2
+  exit 97
+}
+
+strict="" tools="" sources="" prompt="" dashdash="" prev=""
+for a in "$@"; do
+  if [ -n "$dashdash" ]; then
+    prompt=$a
+    continue
+  fi
+  case "$prev" in
+    --tools) tools=$a ;;
+    --setting-sources) sources=$a ;;
+  esac
+  case "$a" in
+    --) dashdash=1 ;;
+    --strict-mcp-config) strict=1 ;;
+    --dangerously-skip-permissions | --allow-dangerously-skip-permissions | --mcp-config | bypassPermissions)
+      fail "unsafe argument $a" ;;
+  esac
+  prev=$a
+done
+[ -n "$strict" ] || fail "missing --strict-mcp-config"
+[ "$tools" = "Skill" ] || fail "--tools must be Skill, got '$tools'"
+[ "$sources" = "project" ] || fail "--setting-sources must be project, got '$sources'"
+[ -n "$dashdash" ] || fail "the prompt must follow --"
+
+if [ -n "$FAKE_CLAUDE_RECORD" ]; then
+  {
+    printf 'args:'
+    printf ' %s' "$@"
+    echo
+    find .claude/skills -type f | sort
+    for f in .claude/skills/*/SKILL.md; do
+      echo "== $f"
+      cat "$f"
+    done
+  } >>"$FAKE_CLAUDE_RECORD"
+fi
+
+if [ "$FAKE_CLAUDE_MODE" = "malformed" ]; then
+  echo "Error: unexpected output"
+  exit 0
+fi
+
+# Value of a frontmatter key (the key may be JSON-quoted).
+fm() {
+  awk -v k="$2" '
+    NR == 1 && $0 != "---" { exit }
+    NR > 1 && $0 == "---" { exit }
+    NR > 1 {
+      line = $0
+      sub(/^"/, "", line)
+      if (index(line, k ":") == 1 || index(line, k "\":") == 1) {
+        sub(/^[^:]*:[ ]*/, "", line)
+        gsub(/^"|"$/, "", line)
+        print line
+        exit
+      }
+    }' "$1"
+}
+
+prompt=$(printf '%s' "$prompt" | tr 'A-Z' 'a-z')
 skills=""
 chosen=""
 for d in .claude/skills/*/; do
   [ -f "$d/SKILL.md" ] || continue
-  name=$(basename "$d")
+  name=$(fm "$d/SKILL.md" name)
+  [ -n "$name" ] || name=$(basename "$d")
+  [ "$(fm "$d/SKILL.md" disable-model-invocation)" = "true" ] && continue
   skills="$skills\"$name\","
   if [ -z "$chosen" ] && [ -z "$FAKE_CLAUDE_NEVER_FIRE" ]; then
     for part in $(printf '%s' "$name" | tr '-' ' '); do
-      if [ ${#part} -ge 4 ] && printf '%s' "$prompt" | grep -q "$part"; then
+      if [ ${#part} -ge 4 ] && printf '%s' "$prompt" | grep -q -- "$part"; then
         chosen="$name"
         break
       fi
@@ -25,11 +100,28 @@ for d in .claude/skills/*/; do
 done
 skills=${skills%,}
 printf '{"type":"system","subtype":"init","tools":["Skill"],"skills":[%s]}\n' "$skills"
+
+if [ "$FAKE_CLAUDE_MODE" = "error" ]; then
+  printf '{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key · Please run /login","usage":{"input_tokens":0,"output_tokens":0}}\n'
+  exit 1
+fi
+
 if [ -n "$chosen" ]; then
-  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"%s"}}]}}\n' "$chosen"
-  text="Used $chosen."
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Skill","input":{"skill":"%s"}}]}}\n' "$chosen"
+  if [ "$FAKE_CLAUDE_MODE" = "deny" ]; then
+    printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"Permission to use Skill has been denied."}]}}\n'
+    text="Couldn't use $chosen."
+  else
+    printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Launching skill: %s"}]}}\n' "$chosen"
+    text="Used $chosen."
+  fi
 else
   text="Answered directly."
 fi
 printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$text"
 printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","usage":{"input_tokens":100,"output_tokens":20}}\n' "$text"
+
+if [ "$FAKE_CLAUDE_MODE" = "exit" ]; then
+  echo "fake claude: crashed after the run" >&2
+  exit 3
+fi

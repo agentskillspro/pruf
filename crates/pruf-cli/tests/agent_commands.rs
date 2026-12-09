@@ -174,3 +174,100 @@ fn experimental_agent_warns() {
         .assert()
         .stderr(predicate::str::contains("experimental"));
 }
+
+/// A skill with supporting files and frontmatter beyond name/description.
+fn skill_with_resources(dir: &Path, frontmatter: &str) -> PathBuf {
+    let skill = dir.join("code-review");
+    std::fs::create_dir_all(skill.join("reference")).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        format!(
+            "---\nname: code-review\ndescription: Review pull requests for bugs\n{frontmatter}---\n\n# Code Review\n\nFollow reference/checklist.md.\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(skill.join("reference/checklist.md"), "- bugs first\n").unwrap();
+    skill.join("SKILL.md")
+}
+
+#[test]
+fn trace_installs_the_real_skill_directory_in_isolation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = skill_with_resources(dir.path(), "allowed-tools: Read Grep\n");
+    let record = dir.path().join("record.txt");
+    pruf()
+        .env("FAKE_CLAUDE_RECORD", &record)
+        .args(["trace", path.to_str().unwrap(), "review my PR"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Triggered: yes"));
+
+    let record = std::fs::read_to_string(record).unwrap();
+    assert!(record.contains("--strict-mcp-config"), "{record}");
+    assert!(
+        record.contains(".claude/skills/code-review/reference/checklist.md"),
+        "{record}"
+    );
+    let original = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        record.contains(&original),
+        "SKILL.md must be installed byte for byte:\n{record}"
+    );
+}
+
+#[test]
+fn trace_respects_disable_model_invocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = skill_with_resources(dir.path(), "disable-model-invocation: true\n");
+    pruf()
+        .args(["trace", path.to_str().unwrap(), "review my PR"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Triggered: no"));
+}
+
+#[test]
+fn trace_reports_a_denied_skill_call_as_not_triggered() {
+    pruf()
+        .env("FAKE_CLAUDE_MODE", "deny")
+        .args([
+            "trace",
+            ".claude/skills/code-review/SKILL.md",
+            "review my PR",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Triggered: no"))
+        .stdout(predicate::str::contains("Skill tool failed"));
+}
+
+#[test]
+fn trace_fails_when_the_agent_errors() {
+    for (mode, expect) in [
+        ("error", "Invalid API key"),
+        ("malformed", "without a result"),
+        ("exit", "exit status: 3"),
+    ] {
+        pruf()
+            .env("FAKE_CLAUDE_MODE", mode)
+            .args([
+                "trace",
+                ".claude/skills/code-review/SKILL.md",
+                "review my PR",
+            ])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(expect));
+    }
+}
+
+#[test]
+fn ci_harness_fails_when_the_agent_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    skill_with_resources(dir.path(), "");
+    pruf()
+        .env("FAKE_CLAUDE_MODE", "error")
+        .args(["ci", dir.path().to_str().unwrap(), "--harness", "claude"])
+        .assert()
+        .code(1);
+}

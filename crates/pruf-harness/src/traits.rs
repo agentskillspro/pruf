@@ -6,8 +6,11 @@ use pruf_core::{Skill, TraceResult};
 use crate::HarnessType;
 use crate::error::Result;
 
-/// Result of executing a skill on a harness
-#[derive(Debug, Clone)]
+/// Result of executing a skill on a harness.
+///
+/// Only produced when the agent ran to completion: an agent that errored,
+/// timed out or produced output pruf couldn't read is an `Err` instead.
+#[derive(Debug, Clone, Default)]
 pub struct ExecutionResult {
     /// Whether the skill was triggered
     pub triggered: bool,
@@ -24,8 +27,20 @@ pub struct ExecutionResult {
     /// Full trace (if tracing was enabled)
     pub trace: Option<TraceResult>,
 
-    /// Skills the agent invoked, in order (empty if the adapter can't tell).
+    /// Skills the agent invoked successfully, in order (empty if the adapter
+    /// can't tell).
     pub invoked_skills: Vec<String>,
+
+    /// Skill invocations the agent attempted that failed (denied, unknown
+    /// skill, or the skill failed to load). These don't count as triggers.
+    pub failed_invocations: Vec<FailedInvocation>,
+}
+
+/// A skill invocation the agent attempted but that didn't succeed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedInvocation {
+    pub skill: String,
+    pub error: String,
 }
 
 /// Trait for agent harness adapters

@@ -30,6 +30,11 @@ pub struct Skill {
     /// from the body. Claude only reads the frontmatter.
     #[serde(default)]
     pub frontmatter: Frontmatter,
+
+    /// The SKILL.md this was parsed from, when it came from disk. Runtime
+    /// tests install that file and its directory as-is.
+    #[serde(skip)]
+    pub source_path: Option<std::path::PathBuf>,
 }
 
 /// Which required fields the YAML frontmatter declared.
