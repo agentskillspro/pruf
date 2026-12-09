@@ -14,7 +14,10 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
     } else {
         content
     };
-    let (metadata, markdown) = parse_frontmatter(content)?;
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let parsed = parse_frontmatter(content)?;
+    let metadata = parsed.metadata;
+    let markdown = parsed.markdown;
     let name = extract_name(&markdown, &metadata)?;
     let description = metadata
         .custom
@@ -30,9 +33,10 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
             .is_some_and(|s| !s.trim().is_empty())
     };
     let frontmatter = Frontmatter {
-        present: content.trim_start().starts_with("---"),
+        present: parsed.present,
         name: declared("name"),
         description: declared("description"),
+        body_line_offset: parsed.body_line_offset,
     };
 
     Ok(Skill {
@@ -53,37 +57,100 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
     })
 }
 
-/// Parse YAML frontmatter from markdown content
-fn parse_frontmatter(content: &str) -> Result<(SkillMetadata, String)> {
-    let content = content.trim();
+/// The pieces of a SKILL.md split at its frontmatter.
+struct Split {
+    present: bool,
+    metadata: SkillMetadata,
+    /// The body with surrounding whitespace trimmed.
+    markdown: String,
+    /// Lines in the file before the first line of `markdown`.
+    body_line_offset: usize,
+}
 
-    // Check for frontmatter delimiter
-    if !content.starts_with("---") {
-        // No frontmatter, return default metadata
-        return Ok((SkillMetadata::default(), content.to_string()));
+/// Whether `line` is exactly a `---` delimiter (trailing whitespace allowed).
+fn is_delimiter(line: &str) -> bool {
+    line.trim_end_matches([' ', '\t']) == "---"
+}
+
+/// Trim `text` and count the whole lines dropped from its start.
+fn trim_counting_lines(text: &str) -> (String, usize) {
+    let trimmed = text.trim_start();
+    let skipped = &text[..text.len() - trimmed.len()];
+    // Only whole blank lines count; leading indentation stays on its line.
+    let lines = skipped.matches('\n').count();
+    (trimmed.trim_end().to_string(), lines)
+}
+
+/// Parse YAML frontmatter from markdown content.
+///
+/// The frontmatter must open on the first line with a line that is exactly
+/// `---` and close with the next line that is exactly `---`.
+fn parse_frontmatter(content: &str) -> Result<Split> {
+    let mut lines = content.split_inclusive('\n');
+    let first = lines.next().unwrap_or("");
+
+    if !is_delimiter(first.trim_end_matches('\n')) {
+        if first.starts_with("---") {
+            return Err(PrufError::YamlParse(format!(
+                "the opening frontmatter delimiter must be exactly `---`, found `{}`",
+                first.trim_end()
+            )));
+        }
+        if content
+            .trim_start()
+            .lines()
+            .next()
+            .is_some_and(is_delimiter)
+        {
+            return Err(PrufError::YamlParse(
+                "frontmatter must start on the first line of the file".to_string(),
+            ));
+        }
+        let (markdown, body_line_offset) = trim_counting_lines(content);
+        return Ok(Split {
+            present: false,
+            metadata: SkillMetadata::default(),
+            markdown,
+            body_line_offset,
+        });
     }
 
-    // Find end of frontmatter
-    let rest = &content[3..];
-    let end = rest
-        .find("\n---")
-        .ok_or_else(|| PrufError::YamlParse("Unclosed frontmatter".to_string()))?;
+    // Find the closing delimiter line.
+    let mut yaml = String::new();
+    let mut offset = first.len();
+    let mut line_no = 1;
+    let mut closed = false;
+    for line in lines {
+        offset += line.len();
+        line_no += 1;
+        if is_delimiter(line.trim_end_matches('\n')) {
+            closed = true;
+            break;
+        }
+        yaml.push_str(line);
+    }
+    if !closed {
+        return Err(PrufError::YamlParse(
+            "Unclosed frontmatter: no closing `---` line".to_string(),
+        ));
+    }
 
-    let yaml_content = &rest[..end].trim();
-    let markdown = rest[end + 4..].trim().to_string();
+    let (markdown, skipped) = trim_counting_lines(&content[offset..]);
+    let body_line_offset = line_no + skipped;
 
-    // Parse YAML
-    let docs = yaml_rust2::YamlLoader::load_from_str(yaml_content)
+    let docs = yaml_rust2::YamlLoader::load_from_str(&yaml)
         .map_err(|e| PrufError::YamlParse(e.to_string()))?;
+    let metadata = match docs.first() {
+        Some(doc) => parse_metadata(doc)?,
+        None => SkillMetadata::default(),
+    };
 
-    if docs.is_empty() {
-        return Ok((SkillMetadata::default(), markdown));
-    }
-
-    let doc = &docs[0];
-    let metadata = parse_metadata(doc)?;
-
-    Ok((metadata, markdown))
+    Ok(Split {
+        present: true,
+        metadata,
+        markdown,
+        body_line_offset,
+    })
 }
 
 /// Parse metadata from YAML document
@@ -447,6 +514,44 @@ Some content without a heading."#;
         let content = "# Token Skill\n\nThis has some content that should produce tokens.";
         let skill = parse_skill(content).unwrap();
         assert!(skill.token_count > 0);
+    }
+
+    #[test]
+    fn malformed_opening_delimiter_is_an_error() {
+        let err = parse_skill("---oops\nname: x\n---\n# X\n").unwrap_err();
+        assert!(err.to_string().contains("exactly `---`"), "{err}");
+    }
+
+    #[test]
+    fn malformed_closing_delimiter_doesnt_close() {
+        let r =
+            parse_skill("---\nname: x\ndescription: Does things. Use when asked.\n---oops\n# X\n");
+        assert!(r.is_err(), "`---oops` must not close the frontmatter");
+    }
+
+    #[test]
+    fn delimiters_allow_bom_and_trailing_whitespace() {
+        let s = parse_skill("\u{feff}--- \nname: x\ndescription: Does things.\n---\t\n\n# X\n")
+            .unwrap();
+        assert!(s.frontmatter.present);
+        assert_eq!(s.name, "x");
+    }
+
+    #[test]
+    fn frontmatter_must_start_on_line_one() {
+        let err = parse_skill("\n---\nname: x\n---\n# X\n").unwrap_err();
+        assert!(err.to_string().contains("first line"), "{err}");
+    }
+
+    #[test]
+    fn body_line_offset_counts_frontmatter_and_blank_lines() {
+        let s = parse_skill("---\nname: x\ndescription: d\n---\n\n# X\n").unwrap();
+        // Body starts on file line 6, so 5 lines come before it.
+        assert_eq!(s.frontmatter.body_line_offset, 5);
+        assert!(s.content.starts_with("# X"));
+        let s = parse_skill("\n\n# X\n\nBody").unwrap();
+        assert_eq!(s.frontmatter.body_line_offset, 2);
+        assert!(!s.frontmatter.present);
     }
 
     #[test]

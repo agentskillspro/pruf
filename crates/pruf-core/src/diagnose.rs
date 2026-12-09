@@ -3,10 +3,12 @@
 //! Shared by the CLI (`pruf why-not`, `pruf doctor`), the WASM playground and
 //! the AgentSkillsPro API so every surface gives the same verdict.
 
+use crate::lint::{LintConfig, lint_skill};
 use crate::scoring::{semantic_overlap, skill_overlap};
 use crate::types::{DiagnoseResult, FailureMode, Skill};
 
-/// Overlap at or above which a skill is expected to fire for a prompt.
+/// Lexical overlap at or above which pruf considers the description a match
+/// for the prompt. A heuristic threshold, not a measured agent behaviour.
 pub const OVERLAP_THRESHOLD: f64 = 0.60;
 
 /// Overlap below which the description clearly doesn't match the prompt.
@@ -28,8 +30,12 @@ pub struct Competitor<'a> {
 
 /// Diagnose why `skill` may not fire for `prompt`.
 ///
-/// `others` are the other installed skills; any whose description overlaps the
-/// prompt at or above [`OVERLAP_THRESHOLD`] are reported as competitors.
+/// Deterministic blockers come first: a skill that fails lint, or one with
+/// `disable-model-invocation: true`, is reported as such whatever the
+/// overlap. Otherwise the verdict comes from lexical overlap between the
+/// description and the prompt. `others` are the other installed skills; any
+/// whose description overlaps the prompt at or above [`OVERLAP_THRESHOLD`]
+/// are reported as competitors.
 pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> DiagnoseResult {
     let description = skill.description.as_deref().unwrap_or("");
     let overlap = skill_overlap(description, prompt, &skill.metadata.triggers);
@@ -43,15 +49,61 @@ pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> Diagno
         })
         .collect();
 
-    let (failure_mode, explanation) = classify(skill, overlap, &competing_skills);
+    let (failure_mode, explanation) = match blocker(skill) {
+        Some(found) => found,
+        None => classify(skill, overlap, &competing_skills),
+    };
+    let suggested_rewrite = match failure_mode {
+        FailureMode::InvalidSkill | FailureMode::ModelInvocationDisabled => None,
+        _ => Some(suggested_description(description, prompt)),
+    };
 
     DiagnoseResult {
         failure_mode,
         explanation,
         semantic_overlap_score: overlap,
         competing_skills,
-        suggested_rewrite: Some(suggested_description(description, prompt)),
+        suggested_rewrite,
     }
+}
+
+/// Whether the skill sets `disable-model-invocation: true`.
+pub fn model_invocation_disabled(skill: &Skill) -> bool {
+    match skill.metadata.custom.get("disable-model-invocation") {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(serde_json::Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// Reasons the skill can't fire that don't depend on the prompt.
+fn blocker(skill: &Skill) -> Option<(FailureMode, String)> {
+    let lint = lint_skill(skill, &LintConfig::default());
+    if !lint.valid {
+        let errors: Vec<String> = lint
+            .errors
+            .iter()
+            .map(|e| format!("{} {}", e.code, e.message))
+            .collect();
+        return Some((
+            FailureMode::InvalidSkill,
+            format!(
+                "The skill fails pruf's checks ({}), so agents may not load it or match prompts \
+                 to it. Fix these first.",
+                errors.join("; ")
+            ),
+        ));
+    }
+    if model_invocation_disabled(skill) {
+        return Some((
+            FailureMode::ModelInvocationDisabled,
+            "The frontmatter sets `disable-model-invocation: true`, so Claude never loads this \
+             skill on its own; it only runs when the user invokes it by name (e.g. /name). \
+             Remove that line if it should fire automatically."
+                .to_string(),
+        ));
+    }
+    None
 }
 
 fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode, String) {
@@ -59,8 +111,8 @@ fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode
         return (
             FailureMode::DescriptionMismatch,
             format!(
-                "Semantic overlap between skill description and prompt is very low ({overlap:.2}). \
-                 The skill description does not appear to match the intent of the prompt."
+                "Lexical overlap between the description and the prompt is very low ({overlap:.2}). \
+                 The description doesn't use the words this prompt uses."
             ),
         );
     }
@@ -69,8 +121,9 @@ fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode
         return (
             FailureMode::DescriptionMismatch,
             format!(
-                "Skill has no triggers defined in its metadata, so the agent relies solely on \
-                 description matching (overlap: {overlap:.2}, threshold: {OVERLAP_THRESHOLD:.2})."
+                "The description is all that's matched against the prompt, and its lexical \
+                 overlap ({overlap:.2}) is below pruf's match threshold ({OVERLAP_THRESHOLD:.2}). \
+                 Rewrite it in the words users actually type."
             ),
         );
     }
@@ -102,8 +155,8 @@ fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode
         return (
             FailureMode::DescriptionMismatch,
             format!(
-                "Semantic overlap ({overlap:.2}) is below the trigger threshold ({OVERLAP_THRESHOLD:.2}). \
-                 The skill description should be rewritten to better match expected prompts."
+                "Lexical overlap ({overlap:.2}) is below pruf's match threshold ({OVERLAP_THRESHOLD:.2}). \
+                 Rewrite the description in the words users actually type."
             ),
         );
     }
@@ -111,9 +164,10 @@ fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode
     (
         FailureMode::AgentChoseNotTo,
         format!(
-            "Semantic overlap ({overlap:.2}) is above threshold ({OVERLAP_THRESHOLD:.2}) and skill \
-             appears well-formed. The agent may have chosen not to trigger this skill for \
-             contextual reasons."
+            "The description matches the prompt (lexical overlap {overlap:.2}, pruf's match \
+             threshold {OVERLAP_THRESHOLD:.2}) and pruf found no static reason it wouldn't load. \
+             This is a heuristic: if it still didn't fire, the agent chose not to use it. Run it \
+             against your agent to see what really happens."
         ),
     )
 }
@@ -218,6 +272,38 @@ mod tests {
         }];
         let r = why_not(&s, "review pull requests for bugs", &others);
         assert_eq!(r.competing_skills.len(), 1);
+    }
+
+    #[test]
+    fn disabled_model_invocation_is_reported_whatever_the_overlap() {
+        let s = parse_skill(
+            "---\nname: deploy\ndescription: Deploy the app to production. Use when asked to deploy.\n\
+             disable-model-invocation: true\n---\n\n# Deploy\n\nBody.\n",
+        )
+        .unwrap();
+        let r = why_not(&s, "deploy the app to production", &[]);
+        assert_eq!(r.failure_mode, FailureMode::ModelInvocationDisabled);
+        assert!(r.semantic_overlap_score >= OVERLAP_THRESHOLD);
+        assert!(r.suggested_rewrite.is_none());
+        assert_eq!(
+            serde_json::to_value(r.failure_mode).unwrap(),
+            "model_invocation_disabled"
+        );
+    }
+
+    #[test]
+    fn lint_invalid_skill_never_reports_a_match() {
+        let s = parse_skill(
+            "---\nname: INVALID NAME\ndescription: Review pull requests for bugs. Use when asked to review.\n---\n\nBody.\n",
+        )
+        .unwrap();
+        let r = why_not(&s, "review pull requests for bugs", &[]);
+        assert_eq!(r.failure_mode, FailureMode::InvalidSkill);
+        assert!(r.explanation.contains("E006"), "{}", r.explanation);
+        assert_eq!(
+            serde_json::to_value(r.failure_mode).unwrap(),
+            "invalid_skill"
+        );
     }
 
     #[test]

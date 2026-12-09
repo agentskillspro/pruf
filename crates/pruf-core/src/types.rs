@@ -40,6 +40,10 @@ pub struct Frontmatter {
     pub present: bool,
     pub name: bool,
     pub description: bool,
+    /// Lines in the file before the first line of [`Skill::content`], so
+    /// body-relative line numbers can be reported as file line numbers.
+    #[serde(default)]
+    pub body_line_offset: usize,
 }
 
 impl Default for Frontmatter {
@@ -48,6 +52,7 @@ impl Default for Frontmatter {
             present: true,
             name: true,
             description: true,
+            body_line_offset: 0,
         }
     }
 }
@@ -137,7 +142,8 @@ pub struct DiagnoseResult {
     /// Human-readable explanation
     pub explanation: String,
 
-    /// Semantic overlap score (0.0 - 1.0)
+    /// Lexical overlap between the description (plus triggers) and the
+    /// prompt (0.0 - 1.0). A heuristic, not a measurement of the agent.
     pub semantic_overlap_score: f64,
 
     /// Skills that competed for the trigger
@@ -160,11 +166,18 @@ pub enum FailureMode {
     /// Skill exceeded token budget
     TokenBudgetExceeded,
 
-    /// Agent deliberately chose not to trigger
+    /// No static reason found: the description matches the prompt, so if the
+    /// skill still didn't fire the agent chose not to use it
     AgentChoseNotTo,
 
     /// SKILL.md has syntax errors
     SyntaxError,
+
+    /// The skill fails lint checks, so it may not load or match at all
+    InvalidSkill,
+
+    /// `disable-model-invocation: true`: only the user can invoke it
+    ModelInvocationDisabled,
 
     /// Unknown failure mode
     Unknown,

@@ -1,7 +1,8 @@
 //! Why-not diagnosis command
 //!
 //! Diagnoses why a skill didn't fire for a given prompt by checking:
-//! - Semantic overlap between skill description and prompt
+//! - Whether the skill passes lint and allows model invocation
+//! - Lexical overlap between skill description and prompt
 //! - Presence of triggers
 //! - Token budget
 //! - Other installed skills that also match the prompt (when --all is set)
@@ -73,7 +74,17 @@ fn print_diagnosis(
 ) {
     let score = result.semantic_overlap_score;
     let (mark, color, verdict) = match result.failure_mode {
-        FailureMode::AgentChoseNotTo => ("✓", "\x1b[32m", "should fire for this prompt"),
+        FailureMode::AgentChoseNotTo => ("✓", "\x1b[32m", "matches this prompt"),
+        FailureMode::InvalidSkill => (
+            "✗",
+            "\x1b[31m",
+            "fails pruf's checks, so it may not load or match",
+        ),
+        FailureMode::ModelInvocationDisabled => (
+            "✗",
+            "\x1b[31m",
+            "won't fire on its own: disable-model-invocation is set",
+        ),
         FailureMode::TriggerCollision => (
             "!",
             "\x1b[33m",
@@ -102,7 +113,7 @@ fn print_diagnosis(
         "\x1b[31m"
     };
     println!(
-        "  Overlap: {overlap_color}{score:.2}\x1b[0m (fires at {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
+        "  Overlap: {overlap_color}{score:.2}\x1b[0m (lexical; pruf's match threshold {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
         failure_mode_name(result.failure_mode)
     );
 
@@ -137,6 +148,8 @@ fn failure_mode_name(mode: FailureMode) -> &'static str {
         FailureMode::TokenBudgetExceeded => "token_budget_exceeded",
         FailureMode::AgentChoseNotTo => "agent_chose_not_to",
         FailureMode::SyntaxError => "syntax_error",
+        FailureMode::InvalidSkill => "invalid_skill",
+        FailureMode::ModelInvocationDisabled => "model_invocation_disabled",
         FailureMode::Unknown => "unknown",
     }
 }

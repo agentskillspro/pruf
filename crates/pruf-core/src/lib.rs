@@ -33,9 +33,9 @@ pub mod types;
 pub use competition::{SkillArena, SkillChoice};
 pub use diagnose::{Competitor, Conflict, find_conflicts, why_not};
 pub use error::PrufError;
-pub use lint::{LintConfig, LintResult, lint_skill};
+pub use lint::{LintConfig, LintResult, lint_skill, lint_skill_at};
 pub use parser::parse_skill;
-pub use rewrite::{RewriteSuggestion, suggest_rewrite};
+pub use rewrite::{RewriteSuggestion, apply_suggestion, suggest_rewrite};
 pub use scoring::{overlap_above_threshold, semantic_overlap, skill_overlap};
 pub use token::count_tokens;
 pub use types::{

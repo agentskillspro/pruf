@@ -7,6 +7,9 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{PrufError, Result};
+use crate::lint::{LintConfig, lint_skill};
+use crate::parser::parse_skill;
 use crate::types::Skill;
 
 /// Common English stop words to filter out during keyword extraction.
@@ -192,6 +195,153 @@ pub fn suggest_rewrite(skill: &Skill, failed_prompts: &[&str]) -> RewriteSuggest
     }
 }
 
+/// Apply `suggestion` to the SKILL.md source in `content`.
+///
+/// Edits the frontmatter structurally: the `description` value is replaced
+/// with a quoted YAML string (whatever style it used before, including
+/// folded and block scalars) and `triggers` is rewritten as a block list
+/// with the new entries added. The result is re-parsed and must keep the
+/// suggested description and triggers and introduce no new lint errors;
+/// otherwise this returns an error and nothing should be written.
+pub fn apply_suggestion(content: &str, suggestion: &RewriteSuggestion) -> Result<String> {
+    let crlf = content.contains("\r\n");
+    let text = content.replace("\r\n", "\n");
+    let (bom, text) = match text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest.to_string()),
+        None => ("", text),
+    };
+    let before = parse_skill(&text)?;
+    if !before.frontmatter.present {
+        return Err(PrufError::Parse(
+            "the skill has no YAML frontmatter to update; add one with `name` and `description` first"
+                .to_string(),
+        ));
+    }
+
+    let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+    let close = lines
+        .iter()
+        .skip(1)
+        .position(|l| l.trim_end_matches([' ', '\t']) == "---")
+        .map(|i| i + 1)
+        .ok_or_else(|| PrufError::YamlParse("Unclosed frontmatter".to_string()))?;
+
+    let change_description = suggestion.suggested_description != suggestion.original_description
+        && !suggestion.suggested_description.is_empty();
+    if change_description {
+        let value = yaml_string(&suggestion.suggested_description);
+        let replacement = vec![format!("description: {value}")];
+        match key_span(&lines[1..close], "description", false) {
+            Some((start, end)) => {
+                lines.splice(1 + start..1 + end, replacement);
+            }
+            None => {
+                lines.splice(close..close, replacement);
+            }
+        }
+    }
+
+    let mut triggers = before.metadata.triggers.clone();
+    let mut added = false;
+    for t in &suggestion.added_triggers {
+        if !triggers.iter().any(|e| e.eq_ignore_ascii_case(t)) {
+            triggers.push(t.clone());
+            added = true;
+        }
+    }
+    if added {
+        let close = lines
+            .iter()
+            .skip(1)
+            .position(|l| l.trim_end_matches([' ', '\t']) == "---")
+            .map(|i| i + 1)
+            .ok_or_else(|| PrufError::YamlParse("Unclosed frontmatter".to_string()))?;
+        let mut block = vec!["triggers:".to_string()];
+        block.extend(triggers.iter().map(|t| format!("  - {}", yaml_string(t))));
+        match key_span(&lines[1..close], "triggers", true) {
+            Some((start, end)) => {
+                lines.splice(1 + start..1 + end, block);
+            }
+            None => {
+                lines.splice(close..close, block);
+            }
+        }
+    }
+
+    let updated = lines.join("\n");
+    let after = parse_skill(&updated).map_err(|e| {
+        PrufError::Parse(format!(
+            "the updated SKILL.md wouldn't parse ({e}); not applied"
+        ))
+    })?;
+    if change_description
+        && after.description.as_deref() != Some(suggestion.suggested_description.trim())
+    {
+        return Err(PrufError::Parse(
+            "the updated description didn't round-trip; not applied".to_string(),
+        ));
+    }
+    if added && after.metadata.triggers != triggers {
+        return Err(PrufError::Parse(
+            "the updated triggers didn't round-trip; not applied".to_string(),
+        ));
+    }
+    let config = LintConfig::default();
+    let old_errors: HashSet<String> = lint_skill(&before, &config)
+        .errors
+        .into_iter()
+        .map(|e| e.code)
+        .collect();
+    if let Some(e) = lint_skill(&after, &config)
+        .errors
+        .into_iter()
+        .find(|e| !old_errors.contains(&e.code))
+    {
+        return Err(PrufError::Lint(format!(
+            "the change would introduce {} ({}); not applied",
+            e.code, e.message
+        )));
+    }
+
+    let updated = format!("{bom}{updated}");
+    Ok(if crlf {
+        updated.replace('\n', "\r\n")
+    } else {
+        updated
+    })
+}
+
+/// The line range `[start, end)` of a top-level `key:` entry and its value
+/// in frontmatter `lines`, excluding trailing blank lines. `sequence` also
+/// takes unindented `- item` lines, which YAML allows for block lists.
+fn key_span(lines: &[String], key: &str, sequence: bool) -> Option<(usize, usize)> {
+    let start = lines.iter().position(|l| {
+        l.strip_prefix(key)
+            .is_some_and(|rest| rest.trim_start_matches([' ', '\t']).starts_with(':'))
+    })?;
+    let mut end = start + 1;
+    let mut last = start + 1;
+    while end < lines.len() {
+        let l = &lines[end];
+        let continues = l.trim().is_empty()
+            || l.starts_with([' ', '\t'])
+            || (sequence && (l.starts_with("- ") || l.trim_end() == "-"));
+        if !continues {
+            break;
+        }
+        end += 1;
+        if !l.trim().is_empty() {
+            last = end;
+        }
+    }
+    Some((start, last))
+}
+
+/// A YAML double-quoted scalar for `s` (JSON strings are valid YAML).
+fn yaml_string(s: &str) -> String {
+    serde_json::to_string(s.trim()).unwrap_or_else(|_| format!("{s:?}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,5 +422,98 @@ mod tests {
         let failed = vec!["run integration tests"];
         let result = suggest_rewrite(&skill, &failed);
         assert!(result.rationale.contains("1 failed prompt"));
+    }
+
+    fn suggestion(original: &str, suggested: &str, triggers: &[&str]) -> RewriteSuggestion {
+        RewriteSuggestion {
+            original_description: original.to_string(),
+            suggested_description: suggested.to_string(),
+            added_triggers: triggers.iter().map(|s| s.to_string()).collect(),
+            rationale: String::new(),
+        }
+    }
+
+    #[test]
+    fn apply_quotes_a_description_with_a_colon() {
+        let src = "---\nname: deploy\ndescription: Deploy apps. Use when asked to deploy.\n---\n\n# Deploy\n\nBody.\n";
+        let skill = parse_skill(src).unwrap();
+        let failed = ["rollback the kubernetes release"];
+        let s = suggest_rewrite(&skill, &failed);
+        assert!(s.suggested_description.contains("Also supports:"));
+        // Spliced in unquoted, this description is invalid YAML.
+        assert!(
+            parse_skill(&src.replace(
+                "Deploy apps. Use when asked to deploy.",
+                &s.suggested_description
+            ))
+            .is_err()
+        );
+        let out = apply_suggestion(src, &s).unwrap();
+        let after = parse_skill(&out).unwrap();
+        assert_eq!(
+            after.description.as_deref(),
+            Some(s.suggested_description.as_str())
+        );
+        assert!(
+            out.ends_with("# Deploy\n\nBody.\n"),
+            "body untouched: {out}"
+        );
+    }
+
+    #[test]
+    fn apply_replaces_folded_descriptions_and_inline_triggers() {
+        let src = "---\nname: deploy\ndescription: >\n  Deploy apps.\n  Use when asked to deploy.\ntriggers: [deploy, ship]\nlicense: MIT\n---\n# Deploy\n";
+        let s = suggestion(
+            "Deploy apps. Use when asked to deploy.",
+            "Deploy or roll back apps. Use when asked to deploy: prod, staging.",
+            &["rollback"],
+        );
+        let out = apply_suggestion(src, &s).unwrap();
+        let after = parse_skill(&out).unwrap();
+        assert_eq!(
+            after.description.as_deref(),
+            Some(s.suggested_description.as_str())
+        );
+        assert_eq!(after.metadata.triggers, vec!["deploy", "ship", "rollback"]);
+        assert_eq!(
+            after
+                .metadata
+                .custom
+                .get("license")
+                .and_then(|v| v.as_str()),
+            Some("MIT")
+        );
+    }
+
+    #[test]
+    fn apply_extends_block_triggers_and_keeps_crlf() {
+        let src = "---\r\nname: deploy\r\ndescription: Deploy apps. Use when asked to deploy.\r\ntriggers:\r\n- deploy\r\n---\r\n# Deploy\r\n";
+        let s = suggestion(
+            "Deploy apps. Use when asked to deploy.",
+            "Deploy apps. Use when asked to deploy.",
+            &["rollback"],
+        );
+        let out = apply_suggestion(src, &s).unwrap();
+        assert!(!out.replace("\r\n", "").contains('\n'), "line endings kept");
+        let after = parse_skill(&out).unwrap();
+        assert_eq!(after.metadata.triggers, vec!["deploy", "rollback"]);
+    }
+
+    #[test]
+    fn apply_refuses_changes_that_add_lint_errors() {
+        let src = "---\nname: deploy\ndescription: Deploy apps. Use when asked to deploy.\n---\n# Deploy\n";
+        let s = suggestion(
+            "Deploy apps. Use when asked to deploy.",
+            "<b>Deploy</b>",
+            &[],
+        );
+        let err = apply_suggestion(src, &s).unwrap_err();
+        assert!(err.to_string().contains("E007"), "{err}");
+    }
+
+    #[test]
+    fn apply_refuses_without_frontmatter() {
+        let s = suggestion("Body text here.", "Body text here, and more.", &[]);
+        assert!(apply_suggestion("# Deploy\n\nBody text here.\n", &s).is_err());
     }
 }

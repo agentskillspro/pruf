@@ -191,6 +191,44 @@ fn check_reports_spec_violations() {
 }
 
 #[test]
+fn check_enforces_name_hyphens_directory_and_exact_delimiters() {
+    let p = Project::new();
+    let skill = |dir: &str, body: &str| {
+        let d = p.dir.path().join("extra").join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("SKILL.md"), body).unwrap();
+        d.join("SKILL.md").to_str().unwrap().to_string()
+    };
+    let desc = "description: Format code. Use when asked to format.";
+
+    let hyphens = skill(
+        "-demo--",
+        &format!("---\nname: -demo--\n{desc}\n---\n# Demo\n"),
+    );
+    p.pruf()
+        .args(["check", &hyphens])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("[E006]"));
+
+    let mismatch = skill(
+        "formatter",
+        &format!("---\nname: format-code\n{desc}\n---\n# F\n"),
+    );
+    p.pruf()
+        .args(["check", &mismatch])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[W010]"));
+
+    let delimiter = skill(
+        "oops",
+        &format!("---\nname: oops\n{desc}\n---oops\n# Oops\n"),
+    );
+    p.pruf().args(["check", &delimiter]).assert().code(1);
+}
+
+#[test]
 fn check_json_is_a_single_array() {
     let p = Project::new();
     let out = p

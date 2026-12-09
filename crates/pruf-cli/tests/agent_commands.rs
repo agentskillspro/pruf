@@ -136,6 +136,58 @@ fn improve_suggests_rewrite_for_missed_prompts() {
 }
 
 #[test]
+fn improve_apply_writes_valid_yaml_and_reports_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let skill_dir = dir.path().join("code-review");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    let skill = skill_dir.join("SKILL.md");
+    std::fs::copy(
+        project().join(".claude/skills/code-review/SKILL.md"),
+        &skill,
+    )
+    .unwrap();
+    let prompts = dir.path().join("prompts.txt");
+    std::fs::write(&prompts, "audit the kubernetes manifests\n").unwrap();
+
+    let v = json(pruf().env("FAKE_CLAUDE_NEVER_FIRE", "1").args([
+        "improve",
+        skill.to_str().unwrap(),
+        "--prompts",
+        prompts.to_str().unwrap(),
+        "--apply",
+        "--json",
+    ]));
+    assert_eq!(v["applied"], true, "{v}");
+    let suggested = v["suggestion"]["suggested_description"].as_str().unwrap();
+    assert!(
+        suggested.contains(':'),
+        "the case that used to break YAML: {suggested}"
+    );
+
+    let written = std::fs::read_to_string(&skill).unwrap();
+    let parsed = pruf_core::parse_skill(&written).expect("still valid YAML");
+    assert_eq!(parsed.description.as_deref(), Some(suggested));
+    pruf()
+        .args(["check", skill.to_str().unwrap()])
+        .assert()
+        .success();
+
+    // --dry-run wins over --apply, and says so in the JSON.
+    let before = std::fs::read_to_string(&skill).unwrap();
+    let v = json(pruf().env("FAKE_CLAUDE_NEVER_FIRE", "1").args([
+        "improve",
+        skill.to_str().unwrap(),
+        "--prompts",
+        prompts.to_str().unwrap(),
+        "--apply",
+        "--dry-run",
+        "--json",
+    ]));
+    assert_eq!(v["applied"], false, "{v}");
+    assert_eq!(std::fs::read_to_string(&skill).unwrap(), before);
+}
+
+#[test]
 fn ci_harness_smoke_test_passes_and_fails() {
     let dir = tempfile::tempdir().unwrap();
     let skill = dir.path().join("code-review");

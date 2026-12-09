@@ -1,7 +1,14 @@
 //! Skill linting
+//!
+//! Rules come from two sources, and messages say which: the Agent Skills
+//! specification (agentskills.io) and pruf's own quality policies. Claude
+//! Code itself is more lenient than the spec (it falls back to the directory
+//! name and the first paragraph), so a spec error means "not portable", not
+//! necessarily "Claude Code ignores it".
 
 use crate::types::Skill;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// Configuration for the linter
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -97,24 +104,24 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
         errors.push(LintError {
             code: "E001".to_string(),
             message: format!(
-                "Token count {} exceeds maximum {}",
+                "Token count {} exceeds pruf's limit of {}",
                 skill.token_count, config.max_tokens
             ),
             line: None,
         });
     }
 
-    // Frontmatter: Claude only loads a skill whose frontmatter has a name.
+    // Frontmatter: the spec requires one, with a name.
     if !skill.frontmatter.present {
         errors.push(LintError {
             code: "E005".to_string(),
-            message: "No YAML frontmatter: Claude won't load this skill".to_string(),
+            message: "No YAML frontmatter (required by the Agent Skills spec)".to_string(),
             line: Some(1),
         });
     } else if !skill.frontmatter.name {
         errors.push(LintError {
             code: "E005".to_string(),
-            message: "Frontmatter has no `name`: Claude won't load this skill".to_string(),
+            message: "Frontmatter has no `name` (required by the spec; Claude Code uses the directory name)".to_string(),
             line: Some(1),
         });
     } else {
@@ -131,7 +138,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
             None => {
                 errors.push(LintError {
                     code: "E002".to_string(),
-                    message: "No `description` in frontmatter: Claude can't match prompts to it"
+                    message: "No `description` in frontmatter (required by the spec; agents match prompts against it)"
                         .to_string(),
                     line: None,
                 });
@@ -142,7 +149,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                     errors.push(LintError {
                         code: "E003".to_string(),
                         message: format!(
-                            "Description too short ({} chars, minimum {})",
+                            "Description too short ({} chars; pruf's minimum is {})",
                             len, config.min_description_length
                         ),
                         line: None,
@@ -152,7 +159,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                     errors.push(LintError {
                         code: "E007".to_string(),
                         message: format!(
-                            "Description is {len} chars; Claude allows at most {MAX_DESCRIPTION_CHARS}"
+                            "Description is {len} chars; the Agent Skills spec allows at most {MAX_DESCRIPTION_CHARS}"
                         ),
                         line: None,
                     });
@@ -160,7 +167,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                     warnings.push(LintWarning {
                         code: "W001".to_string(),
                         message: format!(
-                            "Description may be too long ({} chars, recommended max {})",
+                            "Description may be too long ({} chars; pruf recommends at most {})",
                             len, config.max_description_length
                         ),
                         line: None,
@@ -169,7 +176,8 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                 if has_xml_tag(desc) {
                     errors.push(LintError {
                         code: "E007".to_string(),
-                        message: "Description can't contain XML tags".to_string(),
+                        message: "Description can't contain XML tags (the Claude API rejects them)"
+                            .to_string(),
                         line: None,
                     });
                 }
@@ -225,7 +233,11 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
     }
 
     // Check for common issues in content
-    check_content_issues(&skill.content, &mut warnings);
+    check_content_issues(
+        &skill.content,
+        skill.frontmatter.body_line_offset,
+        &mut warnings,
+    );
 
     // Calculate quality score
     let quality_score = calculate_quality_score(skill, &errors, &warnings);
@@ -239,10 +251,50 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
     }
 }
 
-/// Claude's hard limit on `description` length.
+/// Lint a skill read from `path` (its SKILL.md file or skill directory).
+///
+/// Adds the checks that need the file's location, such as the spec's rule
+/// that `name` matches the skill's directory (W010).
+pub fn lint_skill_at(skill: &Skill, config: &LintConfig, path: &Path) -> LintResult {
+    let mut result = lint_skill(skill, config);
+    if let Some(dir) = skill_dir_name(path)
+        && skill.frontmatter.name
+        && skill.name != dir
+    {
+        result.warnings.push(LintWarning {
+            code: "W010".to_string(),
+            message: format!(
+                "Name `{}` doesn't match its directory `{dir}` (the Agent Skills spec requires them to match)",
+                skill.name
+            ),
+            line: None,
+        });
+        result.quality_score = calculate_quality_score(skill, &result.errors, &result.warnings);
+    }
+    result
+}
+
+/// The name of the directory holding the skill, if `path` locates one.
+fn skill_dir_name(path: &Path) -> Option<String> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let dir = if path.is_dir() {
+        path.as_path()
+    } else if path
+        .file_name()
+        .is_some_and(|f| f.eq_ignore_ascii_case("SKILL.md"))
+    {
+        path.parent()?
+    } else {
+        // A loose `foo.md`: there's no skill directory to compare against.
+        return None;
+    };
+    dir.file_name()?.to_str().map(String::from)
+}
+
+/// The spec's limit on `description` length.
 const MAX_DESCRIPTION_CHARS: usize = 1024;
 
-/// Claude's hard limit on `name` length.
+/// The spec's limit on `name` length.
 const MAX_NAME_CHARS: usize = 64;
 
 /// Recommended upper bound for the SKILL.md body.
@@ -262,13 +314,17 @@ fn check_name(name: &str, errors: &mut Vec<LintError>, warnings: &mut Vec<LintWa
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     {
         Some("must use only lowercase letters, numbers and hyphens".to_string())
+    } else if name.starts_with('-') || name.ends_with('-') {
+        Some("must not start or end with a hyphen".to_string())
+    } else if name.contains("--") {
+        Some("must not contain consecutive hyphens".to_string())
     } else {
         None
     };
     if let Some(problem) = problem {
         errors.push(LintError {
             code: "E006".to_string(),
-            message: format!("Name `{name}` {problem}"),
+            message: format!("Name `{name}` {problem} (Agent Skills spec)"),
             line: None,
         });
     }
@@ -318,8 +374,9 @@ fn says_when_to_use(desc: &str) -> bool {
     .any(|cue| d.contains(cue))
 }
 
-/// Check for common content issues
-fn check_content_issues(content: &str, warnings: &mut Vec<LintWarning>) {
+/// Check for common content issues. `offset` turns body line numbers into
+/// file line numbers.
+fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWarning>) {
     // Check for TODO/FIXME
     if content.contains("TODO") || content.contains("FIXME") {
         warnings.push(LintWarning {
@@ -332,10 +389,11 @@ fn check_content_issues(content: &str, warnings: &mut Vec<LintWarning>) {
     // Check for very long lines
     for (i, line) in content.lines().enumerate() {
         if line.len() > 200 {
+            let n = offset + i + 1;
             warnings.push(LintWarning {
                 code: "W005".to_string(),
-                message: format!("Line {} is very long ({} chars)", i + 1, line.len()),
-                line: Some(i + 1),
+                message: format!("Line {n} is very long ({} chars)", line.len()),
+                line: Some(n),
             });
             break; // Only warn once
         }
@@ -345,10 +403,11 @@ fn check_content_issues(content: &str, warnings: &mut Vec<LintWarning>) {
     let lines: Vec<&str> = content.lines().collect();
     for i in 0..lines.len().saturating_sub(1) {
         if lines[i].starts_with('#') && lines.get(i + 1).is_some_and(|l| l.starts_with('#')) {
+            let n = offset + i + 1;
             warnings.push(LintWarning {
                 code: "W006".to_string(),
-                message: format!("Empty section at line {}", i + 1),
-                line: Some(i + 1),
+                message: format!("Empty section at line {n}"),
+                line: Some(n),
             });
         }
     }
@@ -796,6 +855,68 @@ This is a valid skill with a reasonable description."#;
             "---\nname: {long}\ndescription: Format code. Use when asked to format.\n---\n"
         ));
         assert!(codes(&r).contains(&"E006"));
+    }
+
+    #[test]
+    fn hyphen_rules_are_e006() {
+        for name in ["-demo--", "-demo", "demo-", "de--mo"] {
+            let r = lint(&format!(
+                "---\nname: {name}\ndescription: Format code. Use when asked to format.\n---\n"
+            ));
+            assert!(codes(&r).contains(&"E006"), "{name}: {:?}", codes(&r));
+            assert!(!r.valid);
+        }
+        let r =
+            lint("---\nname: de-mo\ndescription: Format code. Use when asked to format.\n---\n");
+        assert!(!codes(&r).contains(&"E006"));
+    }
+
+    #[test]
+    fn name_must_match_directory_w010() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("formatter");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("SKILL.md");
+        let skill = |name: &str| {
+            parse_skill(&format!(
+                "---\nname: {name}\ndescription: Format code. Use when asked to format.\n---\n"
+            ))
+            .unwrap()
+        };
+        let config = LintConfig::default();
+        let r = lint_skill_at(&skill("format-code"), &config, &file);
+        assert!(codes(&r).contains(&"W010"), "{:?}", codes(&r));
+        let matching = lint_skill_at(&skill("formatter"), &config, &file);
+        assert!(!codes(&matching).contains(&"W010"));
+        assert_eq!(r.quality_score + 5, matching.quality_score);
+        let r = lint_skill_at(&skill("format-code"), &config, &dir);
+        assert!(codes(&r).contains(&"W010"), "a skill directory works too");
+        // A loose markdown file has no directory to compare.
+        let r = lint_skill_at(&skill("format-code"), &config, &tmp.path().join("x.md"));
+        assert!(!codes(&r).contains(&"W010"));
+    }
+
+    #[test]
+    fn line_numbers_are_file_relative() {
+        let long = "x".repeat(250);
+        let r = lint(&format!(
+            "---\nname: x\ndescription: Format code. Use when asked to format.\n---\n\n# X\n\n{long}\n## A\n## B\n"
+        ));
+        let w005 = r.warnings.iter().find(|w| w.code == "W005").unwrap();
+        assert_eq!(w005.line, Some(8));
+        assert!(w005.message.contains("Line 8"));
+        let w006 = r.warnings.iter().find(|w| w.code == "W006").unwrap();
+        assert_eq!(w006.line, Some(9));
+    }
+
+    #[test]
+    fn messages_say_where_a_rule_comes_from() {
+        let r = lint("---\nname: x\ndescription: Short\n---\n");
+        let e003 = r.errors.iter().find(|e| e.code == "E003").unwrap();
+        assert!(e003.message.contains("pruf"), "{}", e003.message);
+        let r = lint("---\nname: x\n---\n");
+        let e002 = r.errors.iter().find(|e| e.code == "E002").unwrap();
+        assert!(e002.message.contains("spec"), "{}", e002.message);
     }
 
     #[test]

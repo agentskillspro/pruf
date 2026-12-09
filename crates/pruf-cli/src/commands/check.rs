@@ -2,7 +2,7 @@
 
 use anstream::println;
 use anyhow::Result;
-use pruf_core::{LintConfig, LintResult, lint_skill, parse_skill};
+use pruf_core::{LintConfig, LintResult, lint_skill_at, parse_skill};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -37,7 +37,7 @@ pub fn lint_file(path: &Path, config: &LintConfig) -> FileReport {
     match parsed {
         Ok(skill) => FileReport {
             path: path.to_path_buf(),
-            lint: Some(lint_skill(&skill, config)),
+            lint: Some(lint_skill_at(&skill, config, path)),
             name: Some(skill.name),
             parse_error: None,
         },
