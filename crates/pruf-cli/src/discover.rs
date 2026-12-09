@@ -37,34 +37,73 @@ pub struct Found {
     pub source: Source,
 }
 
-/// Find SKILL.md files under `path` (a file or directory).
+/// The result of a scan: the SKILL.md files found, plus whatever couldn't be
+/// scanned (unreadable directories, broken links, link loops), so a partial
+/// scan isn't mistaken for a complete one.
+#[derive(Debug, Default)]
+pub struct Scan {
+    pub files: Vec<PathBuf>,
+    pub problems: Vec<String>,
+}
+
+impl Scan {
+    /// Print each problem to stderr as a warning.
+    pub fn warn(&self) {
+        for p in &self.problems {
+            anstream::eprintln!("\x1b[33mwarning:\x1b[0m couldn't scan {p}");
+        }
+    }
+
+    fn problem(&mut self, p: String) {
+        if !self.problems.contains(&p) {
+            self.problems.push(p);
+        }
+    }
+}
+
+/// Find SKILL.md files under `path` (a file or directory), warning on stderr
+/// about anything that couldn't be scanned.
 ///
 /// Errors if `path` doesn't exist, so typos aren't reported as "no skills".
 pub fn skill_files(path: &Path) -> Result<Vec<PathBuf>> {
+    let scan = scan(path)?;
+    scan.warn();
+    Ok(scan.files)
+}
+
+/// Like [`skill_files`], but returns the problems instead of printing them.
+pub fn scan(path: &Path) -> Result<Scan> {
     if !path.exists() {
         bail!("path not found: {}", path.display());
     }
+    let mut scan = Scan::default();
     if path.is_file() {
-        return Ok(vec![path.to_path_buf()]);
+        scan.files.push(path.to_path_buf());
+    } else {
+        project(path, &mut HashSet::new(), &mut scan);
     }
-    Ok(project(path, &mut HashSet::new()))
+    Ok(scan)
 }
 
 /// Project skills under `dir`: the explicit skill roots (scanned even if
 /// gitignored), then everything else that isn't gitignored.
-fn project(dir: &Path, seen: &mut HashSet<PathBuf>) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let roots = [".claude/skills", "skills"]
+fn project(dir: &Path, seen: &mut HashSet<PathBuf>, scan: &mut Scan) {
+    let roots: Vec<PathBuf> = [".claude/skills", "skills"]
         .iter()
         .map(|r| dir.join(r))
-        .filter(|d| d.is_dir());
-    for p in roots.flat_map(|d| walk(&d, false)).chain(walk(dir, true)) {
+        .filter(|d| d.is_dir())
+        .collect();
+    let mut found = Vec::new();
+    for root in &roots {
+        found.extend(walk(root, false, scan));
+    }
+    found.extend(walk(dir, true, scan));
+    for p in found {
         let key = p.canonicalize().unwrap_or_else(|_| p.clone());
         if seen.insert(key) {
-            out.push(p);
+            scan.files.push(p);
         }
     }
-    out
 }
 
 /// Accept either a SKILL.md path or the skill's directory.
@@ -79,9 +118,12 @@ pub fn skill_file(path: PathBuf) -> Result<PathBuf> {
 
 /// The skills an agent would see from `cwd`: project skills (respecting
 /// .gitignore) plus personal skills in `home/.claude/skills`. Deduplicated.
+/// Anything that couldn't be scanned is reported on stderr.
 pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
     let mut seen = HashSet::new();
-    let mut out: Vec<Found> = project(cwd, &mut seen)
+    let mut scan = Scan::default();
+    project(cwd, &mut seen, &mut scan);
+    let mut out: Vec<Found> = std::mem::take(&mut scan.files)
         .into_iter()
         .map(|path| Found {
             path,
@@ -92,7 +134,7 @@ pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
         .map(|h| h.join(".claude/skills"))
         .filter(|d| d.is_dir())
     {
-        for path in walk(&dir, false) {
+        for path in walk(&dir, false, &mut scan) {
             let key = path.canonicalize().unwrap_or_else(|_| path.clone());
             if seen.insert(key) {
                 out.push(Found {
@@ -102,6 +144,7 @@ pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
             }
         }
     }
+    scan.warn();
     out
 }
 
@@ -114,8 +157,9 @@ pub fn searched_locations(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     v
 }
 
-fn walk(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+fn walk(root: &Path, respect_gitignore: bool, scan: &mut Scan) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(respect_gitignore)
         .git_global(false)
@@ -134,18 +178,25 @@ fn walk(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
                 !SKIP_DIRS.contains(&name.as_ref())
             }
         })
-        .build()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_some_and(|t| t.is_file()) && e.file_name() == "SKILL.md")
-        .map(|e| {
-            let p = e.into_path();
-            // `./x/SKILL.md` -> `x/SKILL.md`
-            match p.strip_prefix(".") {
-                Ok(rel) if !rel.as_os_str().is_empty() => rel.to_path_buf(),
-                _ => p,
+        .build();
+    for entry in walker {
+        let e = match entry {
+            Ok(e) => e,
+            Err(err) => {
+                scan.problem(err.to_string());
+                continue;
             }
-        })
-        .collect();
+        };
+        if !(e.file_type().is_some_and(|t| t.is_file()) && e.file_name() == "SKILL.md") {
+            continue;
+        }
+        let p = e.into_path();
+        // `./x/SKILL.md` -> `x/SKILL.md`
+        files.push(match p.strip_prefix(".") {
+            Ok(rel) if !rel.as_os_str().is_empty() => rel.to_path_buf(),
+            _ => p,
+        });
+    }
     files.sort();
     files
 }
@@ -231,5 +282,21 @@ mod tests {
         let found = installed(proj.path(), None);
         assert_eq!(found.len(), 1);
         assert!(found[0].path.ends_with(".claude/skills/a/SKILL.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn broken_links_are_reported_once_not_silently_dropped() {
+        let proj = tempfile::tempdir().unwrap();
+        skill(proj.path(), ".claude/skills/a/SKILL.md");
+        std::os::unix::fs::symlink(
+            proj.path().join("nowhere"),
+            proj.path().join(".claude/skills/broken"),
+        )
+        .unwrap();
+        let scan = scan(proj.path()).unwrap();
+        assert_eq!(scan.files.len(), 1);
+        assert_eq!(scan.problems.len(), 1, "{:?}", scan.problems);
+        assert!(scan.problems[0].contains("broken"), "{:?}", scan.problems);
     }
 }

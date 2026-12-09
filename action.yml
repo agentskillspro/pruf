@@ -17,6 +17,9 @@ inputs:
       pruf version from npm (e.g. 0.1.0), "latest", or "source" to build this
       checkout of the action with cargo.
     default: latest
+  allow-empty:
+    description: Pass when no SKILL.md files are found under path (by default that fails the job).
+    default: "false"
   cloud:
     description: Run the checks on AgentSkillsPro instead of on the runner (needs api-key).
     default: "false"
@@ -51,6 +54,7 @@ runs:
         INPUT_PATH: ${{ inputs.path }}
         THRESHOLD: ${{ inputs.threshold }}
         CLOUD: ${{ inputs.cloud }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
         PRUF_API_KEY: ${{ inputs.api-key }}
       run: |
         summary="$(mktemp "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX.md")"
@@ -58,6 +62,9 @@ runs:
         args=(ci "$INPUT_PATH" --format github --threshold "$THRESHOLD" --summary "$summary")
         if [ "$CLOUD" = "true" ]; then
           args+=(--cloud)
+        fi
+        if [ "$ALLOW_EMPTY" = "true" ]; then
+          args+=(--allow-empty)
         fi
         status=0
         # PRUF_CMD may be "npx -y <pkg>", so it is split into words on purpose.

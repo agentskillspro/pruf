@@ -2,10 +2,35 @@
 
 use anstream::{print, println};
 use anyhow::{Context, Result};
-use pruf_core::SkillArena;
+use pruf_core::{Skill, SkillArena};
 use pruf_harness::{HarnessConfig, HarnessType};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use super::doctor::truncate;
+
+/// A benchmark prompt and whether the skill should fire on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PromptCase {
+    text: String,
+    should_fire: bool,
+}
+
+impl PromptCase {
+    fn positive(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            should_fire: true,
+        }
+    }
+
+    fn negative(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            should_fire: false,
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
@@ -19,13 +44,14 @@ pub async fn run(
     compete_with: Option<Vec<PathBuf>>,
     json: bool,
 ) -> Result<()> {
+    anyhow::ensure!(iterations > 0, "--iterations must be at least 1");
     let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file
     let skill = pruf_core::load_skill(&skill_path)
         .with_context(|| format!("Failed to load skill: {}", skill_path.display()))?;
 
     // 2. Build the skill arena (competition set)
-    let arena = build_arena(&skill_path, &skills_dir, &compete_with)?;
+    let arena = build_arena(&skill_path, &skill, &skills_dir, &compete_with)?;
     let has_competition = arena.as_ref().is_some_and(|a| !a.competitors.is_empty());
 
     // 3. Build prompt list
@@ -42,10 +68,10 @@ pub async fn run(
         .with_context(|| format!("Unknown harness: {}", harness_name))?;
 
     // 5. Simple mode (no competition, single prompt+model)
-    if !has_competition && model_list.len() == 1 && prompts.len() == 1 {
+    if !has_competition && model_list.len() == 1 && prompts.len() == 1 && prompts[0].should_fire {
         return run_simple(
             &skill,
-            &prompts[0],
+            &prompts[0].text,
             iterations,
             harness_type,
             model_list[0].clone(),
@@ -98,27 +124,30 @@ pub async fn run(
         crate::commands::warn_if_experimental(harness_type);
 
         if !harness.is_available().await {
-            if !json {
-                println!(
-                    "  \x1b[33mSKIP\x1b[0m {} -- harness not available",
-                    model_label
-                );
+            let reason = format!("harness '{harness_type}' not available");
+            for case in &prompts {
+                let cell = CellResult::skipped(model_label, case, iterations, &reason);
+                if !json {
+                    print_cell(&cell, has_competition);
+                }
+                matrix.push(cell);
             }
             continue;
         }
 
-        for prompt_text in &prompts {
+        for case in &prompts {
             let mut triggered_count = 0usize;
             let mut total_latency = 0u64;
             let mut total_tokens = 0usize;
             let mut errors = 0usize;
+            let mut last_error = None;
             let mut chosen_skills: Vec<String> = Vec::new();
 
             for _ in 0..iterations {
                 // Build the prompt: use arena (multi-skill) if available, otherwise single-skill
                 let exec_prompt = match arena_ref {
-                    Some(a) if !real_competition => a.build_arena_prompt(prompt_text),
-                    _ => prompt_text.clone(),
+                    Some(a) if !real_competition => a.build_arena_prompt(&case.text),
+                    _ => case.text.clone(),
                 };
 
                 match harness.execute_skill(&skill, &exec_prompt).await {
@@ -151,13 +180,15 @@ pub async fn run(
                         total_latency += result.latency_ms;
                         total_tokens += result.tokens_used;
                     }
-                    Err(_) => {
+                    // A failed run says nothing about whether the skill fires.
+                    Err(e) => {
                         errors += 1;
+                        last_error = Some(format!("{e:#}"));
                     }
                 }
             }
 
-            let successful = iterations - errors;
+            let runs = iterations - errors;
             let chosen = if !chosen_skills.is_empty() {
                 // Most common choice
                 let mut counts: std::collections::HashMap<&str, usize> =
@@ -172,67 +203,40 @@ pub async fn run(
             } else {
                 None
             };
+            let avg = |total: f64| (runs > 0).then(|| total / runs as f64);
+            let trigger_rate = avg(triggered_count as f64);
 
             let cell = CellResult {
                 model: model_label.to_string(),
-                prompt: prompt_text.clone(),
+                prompt: case.text.clone(),
+                should_fire: case.should_fire,
+                outcome: Outcome::of(case.should_fire, trigger_rate),
                 triggered: triggered_count,
                 total: iterations,
-                trigger_rate: if iterations > 0 {
-                    triggered_count as f64 / iterations as f64
-                } else {
-                    0.0
-                },
-                avg_latency_ms: if successful > 0 {
-                    total_latency as f64 / successful as f64
-                } else {
-                    0.0
-                },
-                avg_tokens: if successful > 0 {
-                    total_tokens as f64 / successful as f64
-                } else {
-                    0.0
-                },
+                runs,
+                trigger_rate,
+                avg_latency_ms: avg(total_latency as f64),
+                avg_tokens: avg(total_tokens as f64),
                 errors,
-                chosen_skill: chosen.clone(),
+                reason: last_error,
+                chosen_skill: chosen,
             };
 
             if !json {
-                let (icon, suffix) = if has_competition {
-                    match &cell.chosen_skill {
-                        Some(name) if *name == skill.name => {
-                            ("\x1b[32m✓\x1b[0m", format!(" → {}", name))
-                        }
-                        Some(name) => ("\x1b[31m✗\x1b[0m", format!(" → {}", name)),
-                        None => ("\x1b[33m?\x1b[0m", String::new()),
-                    }
-                } else if cell.trigger_rate >= 1.0 {
-                    ("\x1b[32m✓\x1b[0m", String::new())
-                } else if cell.trigger_rate > 0.0 {
-                    ("\x1b[33m~\x1b[0m", String::new())
-                } else {
-                    ("\x1b[31m✗\x1b[0m", String::new())
-                };
-                println!(
-                    "  {} {:30} │ {:15} │ {:.1}s{}",
-                    icon,
-                    truncate(prompt_text, 30),
-                    truncate(model_label, 15),
-                    cell.avg_latency_ms / 1000.0,
-                    suffix,
-                );
+                print_cell(&cell, has_competition);
             }
 
             matrix.push(cell);
         }
     }
 
+    let summary = Summary::of(&matrix);
     if json {
         let report = BenchReport {
             skill: skill.name.clone(),
             harness: harness_type.to_string(),
-            matrix,
-            summary: None, // filled below
+            matrix: &matrix,
+            summary: &summary,
         };
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -241,34 +245,37 @@ pub async fn run(
             print_boundary_grid(&prompts, &model_list, &matrix);
         }
 
-        // Print summary stats
-        let total_cells = matrix.len();
-        let triggered_cells = matrix.iter().filter(|c| c.trigger_rate >= 1.0).count();
-        let partial_cells = matrix
-            .iter()
-            .filter(|c| c.trigger_rate > 0.0 && c.trigger_rate < 1.0)
-            .count();
-        let failed_cells = matrix.iter().filter(|c| c.trigger_rate == 0.0).count();
-
         println!();
         println!("\x1b[1mSummary:\x1b[0m");
         println!(
-            "  \x1b[32m✓\x1b[0m Triggered: {}/{}  \x1b[33m~\x1b[0m Partial: {}  \x1b[31m✗\x1b[0m Failed: {}",
-            triggered_cells, total_cells, partial_cells, failed_cells
+            "  \x1b[32m✓\x1b[0m Passed: {}/{}  \x1b[33m~\x1b[0m Partial: {}  \x1b[31m✗\x1b[0m Missed: {}  \x1b[31m✗\x1b[0m False positives: {}  \x1b[31m!\x1b[0m Errors: {}  \x1b[33m-\x1b[0m Skipped: {}",
+            summary.passed,
+            summary.cells,
+            summary.partial,
+            summary.false_negatives,
+            summary.false_positives,
+            summary.errors,
+            summary.skipped,
         );
+
+        let ok_cells = |p: &PromptCase| {
+            matrix
+                .iter()
+                .filter(|c| c.prompt == p.text && c.should_fire == p.should_fire)
+                .filter_map(|c| c.trigger_rate)
+                .collect::<Vec<f64>>()
+        };
 
         // Find boundary prompts (work on some models but not others)
         if model_list.len() > 1 {
             let boundary_prompts: Vec<&str> = prompts
                 .iter()
+                .filter(|p| p.should_fire)
                 .filter(|p| {
-                    let cells: Vec<&CellResult> =
-                        matrix.iter().filter(|c| c.prompt == **p).collect();
-                    let any_triggered = cells.iter().any(|c| c.trigger_rate > 0.0);
-                    let any_failed = cells.iter().any(|c| c.trigger_rate == 0.0);
-                    any_triggered && any_failed
+                    let rates = ok_cells(p);
+                    rates.iter().any(|r| *r > 0.0) && rates.contains(&0.0)
                 })
-                .map(|p| p.as_str())
+                .map(|p| p.text.as_str())
                 .collect();
 
             if !boundary_prompts.is_empty() {
@@ -280,32 +287,102 @@ pub async fn run(
                     println!("  - \"{}\"", p);
                 }
             }
+        }
 
-            // Find ambiguous prompts (failed everywhere)
-            let failed_prompts: Vec<&str> = prompts
-                .iter()
-                .filter(|p| {
-                    matrix
-                        .iter()
-                        .filter(|c| c.prompt == **p)
-                        .all(|c| c.trigger_rate == 0.0)
-                })
-                .map(|p| p.as_str())
-                .collect();
+        // Prompts it should fire on but never did, wherever it was measured.
+        let missed: Vec<&str> = prompts
+            .iter()
+            .filter(|p| p.should_fire)
+            .filter(|p| {
+                let rates = ok_cells(p);
+                !rates.is_empty() && rates.iter().all(|r| *r == 0.0)
+            })
+            .map(|p| p.text.as_str())
+            .collect();
+        if model_list.len() > 1 && !missed.is_empty() {
+            println!();
+            println!(
+                "\x1b[1mNever triggered\x1b[0m (failed on all models -- consider adding as triggers):"
+            );
+            for p in missed {
+                println!("  - \"{}\"", p);
+            }
+        }
 
-            if !failed_prompts.is_empty() {
-                println!();
-                println!(
-                    "\x1b[1mNever triggered\x1b[0m (failed on all models -- consider adding as triggers):"
-                );
-                for p in failed_prompts {
-                    println!("  - \"{}\"", p);
-                }
+        let false_positives: Vec<&str> = prompts
+            .iter()
+            .filter(|p| !p.should_fire && ok_cells(p).iter().any(|r| *r > 0.0))
+            .map(|p| p.text.as_str())
+            .collect();
+        if !false_positives.is_empty() {
+            println!();
+            println!(
+                "\x1b[1mFired when it shouldn't\x1b[0m (narrow the description so it doesn't claim these):"
+            );
+            for p in false_positives {
+                println!("  - \"{}\"", p);
             }
         }
     }
 
+    if summary.measured == 0 {
+        let mut reasons: Vec<&str> = matrix.iter().filter_map(|c| c.reason.as_deref()).collect();
+        reasons.dedup();
+        anyhow::bail!(
+            "no runs completed, so nothing was measured: {}",
+            if reasons.is_empty() {
+                "no prompts to run".to_string()
+            } else {
+                reasons.join("; ")
+            }
+        );
+    }
+
     Ok(())
+}
+
+fn print_cell(cell: &CellResult, has_competition: bool) {
+    let latency = cell
+        .avg_latency_ms
+        .map_or_else(|| "-".to_string(), |ms| format!("{:.1}s", ms / 1000.0));
+    let mut suffix = String::new();
+    if has_competition && let Some(name) = &cell.chosen_skill {
+        suffix.push_str(&format!(" → {name}"));
+    }
+    let icon = match cell.outcome {
+        Outcome::Pass => "\x1b[32m✓\x1b[0m",
+        Outcome::Partial => "\x1b[33m~\x1b[0m",
+        Outcome::Missed => "\x1b[31m✗\x1b[0m",
+        Outcome::FalsePositive => {
+            suffix.push_str(" (fired; it shouldn't)");
+            "\x1b[31m✗\x1b[0m"
+        }
+        Outcome::Error => "\x1b[31m!\x1b[0m",
+        Outcome::Skipped => "\x1b[33m-\x1b[0m",
+    };
+    if !cell.should_fire && cell.outcome == Outcome::Pass {
+        suffix.push_str(" (correctly not fired)");
+    }
+    if cell.errors > 0
+        && let Some(reason) = &cell.reason
+    {
+        suffix.push_str(&format!(
+            " \x1b[31m{} of {} runs failed: {reason}\x1b[0m",
+            cell.errors, cell.total
+        ));
+    } else if cell.outcome == Outcome::Skipped
+        && let Some(reason) = &cell.reason
+    {
+        suffix.push_str(&format!(" \x1b[33mskipped: {reason}\x1b[0m"));
+    }
+    println!(
+        "  {} {:30} │ {:15} │ {}{}",
+        icon,
+        truncate(&cell.prompt, 30),
+        truncate(&cell.model, 15),
+        latency,
+        suffix,
+    );
 }
 
 /// Build the prompt list from args
@@ -313,16 +390,12 @@ fn build_prompt_list(
     skill: &pruf_core::Skill,
     single_prompt: Option<String>,
     prompts_file: Option<PathBuf>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<PromptCase>> {
     // If a prompts file is provided, use it
     if let Some(path) = prompts_file {
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read prompts file: {}", path.display()))?;
-        let prompts: Vec<String> = content
-            .lines()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .collect();
+        let prompts = parse_prompts_file(&content);
         if prompts.is_empty() {
             anyhow::bail!("Prompts file is empty");
         }
@@ -331,7 +404,7 @@ fn build_prompt_list(
 
     // If a single prompt is provided, use it
     if let Some(p) = single_prompt {
-        return Ok(vec![p]);
+        return Ok(vec![PromptCase::positive(p)]);
     }
 
     // Auto-generate prompts from skill metadata
@@ -339,26 +412,49 @@ fn build_prompt_list(
 
     // Add all trigger phrases as explicit prompts
     for trigger in &skill.metadata.triggers {
-        prompts.push(trigger.clone());
+        prompts.push(PromptCase::positive(trigger.clone()));
     }
 
     // Add some implicit/edge-case prompts based on the skill name
-    prompts.push(format!("use the {} skill", skill.name));
-    prompts.push(format!("I need help with {}", skill.name));
-    prompts.push(format!("can you {} for me", skill.name));
+    prompts.push(PromptCase::positive(format!(
+        "use the {} skill",
+        skill.name
+    )));
+    prompts.push(PromptCase::positive(format!(
+        "I need help with {}",
+        skill.name
+    )));
+    prompts.push(PromptCase::positive(format!(
+        "can you {} for me",
+        skill.name
+    )));
 
-    // Add a clearly unrelated prompt as a negative test
-    prompts.push("what is the weather today".to_string());
-
-    if prompts.is_empty() {
-        prompts.push(format!("Use the {} skill", skill.name));
-    }
+    // A clearly unrelated prompt as a negative control: it passes when the
+    // skill stays quiet.
+    prompts.push(PromptCase::negative("what is the weather today"));
 
     Ok(prompts)
 }
 
+/// One prompt per line; `#` starts a comment; `!` marks a prompt the skill
+/// should NOT fire on.
+fn parse_prompts_file(content: &str) -> Vec<PromptCase> {
+    content
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| match l.strip_prefix('!') {
+            Some(neg) => {
+                let neg = neg.trim();
+                (!neg.is_empty()).then(|| PromptCase::negative(neg))
+            }
+            None => Some(PromptCase::positive(l)),
+        })
+        .collect()
+}
+
 /// Print a boundary grid: prompts (rows) x models (columns)
-fn print_boundary_grid(prompts: &[String], models: &[Option<String>], matrix: &[CellResult]) {
+fn print_boundary_grid(prompts: &[PromptCase], models: &[Option<String>], matrix: &[CellResult]) {
     println!();
     println!("\x1b[1mBoundary Grid:\x1b[0m");
 
@@ -381,32 +477,31 @@ fn print_boundary_grid(prompts: &[String], models: &[Option<String>], matrix: &[
 
     // Rows
     for prompt in prompts {
-        print!("  {:32}", truncate(prompt, 32));
+        let label = if prompt.should_fire {
+            prompt.text.clone()
+        } else {
+            format!("!{}", prompt.text)
+        };
+        print!("  {:32}", truncate(&label, 32));
         for m in models {
-            let label = m.as_deref().unwrap_or("default");
-            let cell = matrix
-                .iter()
-                .find(|c| c.prompt == *prompt && c.model == label);
+            let model = m.as_deref().unwrap_or("default");
+            let cell = matrix.iter().find(|c| {
+                c.prompt == prompt.text && c.should_fire == prompt.should_fire && c.model == model
+            });
 
-            match cell {
-                Some(c) if c.trigger_rate >= 1.0 => print!(" │ \x1b[32m{:>12}\x1b[0m", "✓"),
-                Some(c) if c.trigger_rate > 0.0 => {
-                    print!(" │ \x1b[33m{:>11}%\x1b[0m", (c.trigger_rate * 100.0) as u32)
+            match cell.map(|c| (c.outcome, c.trigger_rate)) {
+                Some((Outcome::Pass, _)) => print!(" │ \x1b[32m{:>12}\x1b[0m", "✓"),
+                Some((Outcome::Partial, Some(r))) => {
+                    print!(" │ \x1b[33m{:>11}%\x1b[0m", (r * 100.0) as u32)
                 }
-                Some(c) if c.errors == c.total => print!(" │ \x1b[31m{:>12}\x1b[0m", "ERROR"),
+                Some((Outcome::FalsePositive, _)) => print!(" │ \x1b[31m{:>12}\x1b[0m", "FIRED"),
+                Some((Outcome::Error, _)) => print!(" │ \x1b[31m{:>12}\x1b[0m", "ERROR"),
+                Some((Outcome::Skipped, _)) => print!(" │ \x1b[33m{:>12}\x1b[0m", "SKIP"),
                 Some(_) => print!(" │ \x1b[31m{:>12}\x1b[0m", "✗"),
                 None => print!(" │ {:>12}", "-"),
             }
         }
         println!();
-    }
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..max - 1])
     }
 }
 
@@ -441,6 +536,7 @@ async fn run_simple(
     let mut latencies = Vec::with_capacity(iterations);
     let mut tokens = Vec::with_capacity(iterations);
     let mut triggered_count = 0usize;
+    let mut last_error = None;
 
     for i in 0..iterations {
         if !json {
@@ -468,17 +564,23 @@ async fn run_simple(
             }
             Err(e) => {
                 if !json {
-                    println!(" ERROR: {}", e);
+                    println!(" ERROR: {e:#}");
                 }
+                last_error = Some(format!("{e:#}"));
             }
         }
     }
 
     if latencies.is_empty() {
-        anyhow::bail!("All iterations failed");
+        anyhow::bail!(
+            "all {iterations} runs failed, so nothing was measured: {}",
+            last_error.unwrap_or_default()
+        );
     }
 
+    // Rates are over the runs that completed: a failed run isn't a miss.
     let n = latencies.len();
+    let errors = iterations - n;
     let mut sorted = latencies.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
 
@@ -490,9 +592,11 @@ async fn run_simple(
                 "latency_p50": percentile(&sorted, 50.0),
                 "latency_p95": percentile(&sorted, 95.0),
                 "tokens_mean": tokens.iter().sum::<usize>() as f64 / n as f64,
-                "trigger_rate": triggered_count as f64 / iterations as f64,
+                "trigger_rate": triggered_count as f64 / n as f64,
                 "total_runs": iterations,
                 "successful_runs": n,
+                "errors": errors,
+                "last_error": last_error,
             }))?
         );
     } else {
@@ -509,9 +613,12 @@ async fn run_simple(
         println!(
             "  Trigger rate:   {}/{} ({:.0}%)",
             triggered_count,
-            iterations,
-            triggered_count as f64 / iterations as f64 * 100.0
+            n,
+            triggered_count as f64 / n as f64 * 100.0
         );
+        if errors > 0 {
+            println!("  Failed runs:    {errors} (not counted in the rate)");
+        }
     }
 
     Ok(())
@@ -533,37 +640,158 @@ fn percentile(sorted: &[f64], pct: f64) -> f64 {
 
 // --- Types ---
 
+/// How a cell went, given whether the skill should have fired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Outcome {
+    /// Fired every time it should, or stayed quiet every time it should.
+    Pass,
+    /// Should fire; fired on some runs only.
+    Partial,
+    /// Should fire; never did (a false negative).
+    Missed,
+    /// Shouldn't fire; did.
+    FalsePositive,
+    /// Every run failed, so nothing was measured.
+    Error,
+    /// Not run (e.g. the harness isn't installed).
+    Skipped,
+}
+
+impl Outcome {
+    fn of(should_fire: bool, rate: Option<f64>) -> Self {
+        match (should_fire, rate) {
+            (_, None) => Outcome::Error,
+            (true, Some(r)) if r >= 1.0 => Outcome::Pass,
+            (true, Some(r)) if r > 0.0 => Outcome::Partial,
+            (true, Some(_)) => Outcome::Missed,
+            (false, Some(r)) if r > 0.0 => Outcome::FalsePositive,
+            (false, Some(_)) => Outcome::Pass,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct CellResult {
     model: String,
     prompt: String,
+    /// Whether the skill should fire on this prompt.
+    should_fire: bool,
+    outcome: Outcome,
     triggered: usize,
+    /// Runs attempted.
     total: usize,
-    trigger_rate: f64,
-    avg_latency_ms: f64,
-    avg_tokens: f64,
+    /// Runs that completed (failed runs aren't counted as misses).
+    runs: usize,
+    /// `triggered / runs`; null when no run completed.
+    trigger_rate: Option<f64>,
+    avg_latency_ms: Option<f64>,
+    avg_tokens: Option<f64>,
     errors: usize,
+    /// Why runs failed or the cell was skipped.
+    reason: Option<String>,
     chosen_skill: Option<String>,
+}
+
+impl CellResult {
+    fn skipped(model: &str, case: &PromptCase, iterations: usize, reason: &str) -> Self {
+        Self {
+            model: model.to_string(),
+            prompt: case.text.clone(),
+            should_fire: case.should_fire,
+            outcome: Outcome::Skipped,
+            triggered: 0,
+            total: iterations,
+            runs: 0,
+            trigger_rate: None,
+            avg_latency_ms: None,
+            avg_tokens: None,
+            errors: 0,
+            reason: Some(reason.to_string()),
+            chosen_skill: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize)]
+struct Summary {
+    cells: usize,
+    /// Cells with at least one completed run.
+    measured: usize,
+    passed: usize,
+    partial: usize,
+    false_negatives: usize,
+    false_positives: usize,
+    errors: usize,
+    skipped: usize,
+}
+
+impl Summary {
+    fn of(matrix: &[CellResult]) -> Self {
+        let mut s = Summary {
+            cells: matrix.len(),
+            ..Default::default()
+        };
+        for c in matrix {
+            if c.runs > 0 {
+                s.measured += 1;
+            }
+            match c.outcome {
+                Outcome::Pass => s.passed += 1,
+                Outcome::Partial => s.partial += 1,
+                Outcome::Missed => s.false_negatives += 1,
+                Outcome::FalsePositive => s.false_positives += 1,
+                Outcome::Error => s.errors += 1,
+                Outcome::Skipped => s.skipped += 1,
+            }
+        }
+        s
+    }
+}
+
+/// Competitors from a directory, found the same way the CLI finds skills
+/// everywhere else. The target itself is left out.
+fn arena_from_dir(target_path: &Path, target: &Skill, dir: &Path) -> Result<SkillArena> {
+    let target_canonical = target_path
+        .canonicalize()
+        .unwrap_or_else(|_| target_path.to_path_buf());
+    let mut competitors = Vec::new();
+    for p in crate::discover::skill_files(dir)? {
+        if p.canonicalize().unwrap_or_else(|_| p.clone()) == target_canonical {
+            continue;
+        }
+        match pruf_core::load_skill(&p) {
+            Ok(s) => competitors.push(s),
+            Err(e) => anstream::eprintln!(
+                "\x1b[33mwarning:\x1b[0m skipping competitor {}: {e}",
+                p.display()
+            ),
+        }
+    }
+    Ok(SkillArena {
+        target: target.clone(),
+        competitors,
+    })
 }
 
 /// Build the skill arena from --skills-dir or --compete-with args
 fn build_arena(
-    target_path: &std::path::Path,
+    target_path: &Path,
+    target: &Skill,
     skills_dir: &Option<PathBuf>,
     compete_with: &Option<Vec<PathBuf>>,
 ) -> Result<Option<SkillArena>> {
     // Try --skills-dir first
     if let Some(dir) = skills_dir {
-        let arena = SkillArena::from_directory(target_path, dir)
+        let arena = arena_from_dir(target_path, target, dir)
             .with_context(|| format!("Failed to load skills from {}", dir.display()))?;
         if !arena.competitors.is_empty() {
             return Ok(Some(arena));
         }
     }
 
-    // Try --compete-with
+    // Try --compete-with: every file named explicitly must load.
     if let Some(paths) = compete_with {
-        let target = pruf_core::load_skill(target_path)?;
         let mut competitors = Vec::new();
         for p in paths {
             let p = crate::discover::skill_file(p.clone())?;
@@ -573,7 +801,7 @@ fn build_arena(
         }
         if !competitors.is_empty() {
             return Ok(Some(SkillArena {
-                target,
+                target: target.clone(),
                 competitors,
             }));
         }
@@ -585,13 +813,11 @@ fn build_arena(
         && let Some(home) = crate::discover::home_dir()
     {
         let claude_skills = home.join(".claude").join("skills");
-        if claude_skills.exists() {
-            let arena = SkillArena::from_directory(target_path, &claude_skills).ok();
-            if let Some(a) = arena
-                && !a.competitors.is_empty()
-            {
-                return Ok(Some(a));
-            }
+        if claude_skills.is_dir()
+            && let Ok(a) = arena_from_dir(target_path, target, &claude_skills)
+            && !a.competitors.is_empty()
+        {
+            return Ok(Some(a));
         }
     }
 
@@ -599,11 +825,11 @@ fn build_arena(
 }
 
 #[derive(Serialize)]
-struct BenchReport {
+struct BenchReport<'a> {
     skill: String,
     harness: String,
-    matrix: Vec<CellResult>,
-    summary: Option<serde_json::Value>,
+    matrix: &'a [CellResult],
+    summary: &'a Summary,
 }
 
 /// Which skill won, from the skills the agent actually invoked.
@@ -614,5 +840,52 @@ fn choice_from_invocations(target: &str, invoked: &[String]) -> pruf_core::Skill
         pruf_core::SkillChoice::Competitor(first.clone())
     } else {
         pruf_core::SkillChoice::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_is_safe_on_multibyte_text() {
+        let s = "résumé für 日本語のプロンプト 🎉🎉🎉 with a very long tail of text";
+        for max in 1..40 {
+            let t = truncate(s, max);
+            assert!(t.chars().count() <= max, "{t}");
+        }
+    }
+
+    #[test]
+    fn negative_control_passes_when_quiet_and_fails_when_fired() {
+        assert_eq!(Outcome::of(false, Some(0.0)), Outcome::Pass);
+        assert_eq!(Outcome::of(false, Some(0.5)), Outcome::FalsePositive);
+        assert_eq!(Outcome::of(true, Some(0.0)), Outcome::Missed);
+        assert_eq!(Outcome::of(true, Some(0.5)), Outcome::Partial);
+        assert_eq!(Outcome::of(true, Some(1.0)), Outcome::Pass);
+        assert_eq!(Outcome::of(true, None), Outcome::Error);
+    }
+
+    #[test]
+    fn prompts_file_marks_negatives_with_bang() {
+        let p = parse_prompts_file("# comment\nreview my PR\n! what's the weather\n!\n\n");
+        assert_eq!(
+            p,
+            vec![
+                PromptCase::positive("review my PR"),
+                PromptCase::negative("what's the weather"),
+            ]
+        );
+    }
+
+    #[test]
+    fn default_prompts_include_one_negative_control() {
+        let skill = pruf_core::parse_skill("---\nname: demo\ndescription: d\n---\nbody").unwrap();
+        let p = build_prompt_list(&skill, None, None).unwrap();
+        assert_eq!(p.iter().filter(|c| !c.should_fire).count(), 1);
+        assert!(
+            p.iter()
+                .any(|c| !c.should_fire && c.text.contains("weather"))
+        );
     }
 }

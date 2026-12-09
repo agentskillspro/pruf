@@ -76,9 +76,9 @@ enum Commands {
         /// SKILL.md file or directory (default: project + ~/.claude/skills)
         path: Option<PathBuf>,
 
-        /// Output format (text, json)
-        #[arg(short, long, default_value = "text")]
-        format: String,
+        /// Output format
+        #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
+        format: commands::check::Format,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -90,9 +90,9 @@ enum Commands {
         /// SKILL.md file or directory (default: project + ~/.claude/skills)
         path: Option<PathBuf>,
 
-        /// Output format (text, json)
-        #[arg(short, long, default_value = "text")]
-        format: String,
+        /// Output format
+        #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
+        format: commands::check::Format,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -167,13 +167,14 @@ enum Commands {
         #[arg(short, long)]
         prompt: Option<String>,
 
-        /// File with prompts (one per line) for boundary testing
+        /// File with prompts (one per line) for boundary testing; prefix a line
+        /// with `!` for a prompt the skill should NOT fire on
         #[arg(long)]
         prompts: Option<PathBuf>,
 
-        /// Number of iterations per prompt/model combination
-        #[arg(short, long, default_value = "1")]
-        iterations: usize,
+        /// Number of iterations per prompt/model combination (at least 1)
+        #[arg(short, long, default_value = "1", value_parser = clap::value_parser!(u32).range(1..))]
+        iterations: u32,
 
         /// Agent harness to use
         #[arg(long, default_value = "claude")]
@@ -228,13 +229,21 @@ enum Commands {
         #[arg(long, default_value = "70")]
         threshold: u8,
 
-        /// Agent harness for smoke testing
+        /// Agent harness for smoke testing; the build fails if it isn't installed
         #[arg(long)]
         harness: Option<String>,
 
-        /// Output format (text, github)
-        #[arg(long, default_value = "text")]
-        format: String,
+        /// With --harness: lint only (and pass) when the harness isn't installed
+        #[arg(long, requires = "harness")]
+        skip_unavailable_harness: bool,
+
+        /// Pass when no SKILL.md files are found (by default that fails the build)
+        #[arg(long)]
+        allow_empty: bool,
+
+        /// Output format
+        #[arg(long, value_enum, default_value_t = commands::ci::Format::Text)]
+        format: commands::ci::Format,
 
         /// Run the checks on AgentSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
@@ -458,7 +467,7 @@ async fn run(command: Commands) -> Result<bool> {
             skill,
             prompt,
             prompts,
-            iterations,
+            iterations as usize,
             harness,
             models,
             skills_dir,
@@ -477,20 +486,24 @@ async fn run(command: Commands) -> Result<bool> {
             path,
             threshold,
             harness,
+            skip_unavailable_harness,
+            allow_empty,
             format,
             cloud,
             timeout,
             summary,
         } => {
-            commands::ci::run(
+            commands::ci::run(commands::ci::Options {
                 path,
                 threshold,
                 harness,
+                skip_unavailable_harness,
+                allow_empty,
                 format,
                 cloud,
-                std::time::Duration::from_secs(timeout),
+                timeout: std::time::Duration::from_secs(timeout),
                 summary,
-            )
+            })
             .await
         }
         Commands::Mcp { port } => ok(commands::mcp::run(port).await),
