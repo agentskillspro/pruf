@@ -141,17 +141,28 @@ fn walk(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
     files
 }
 
+/// A path for display: forward slashes on every OS, so commands can be
+/// copy-pasted and GitHub annotations resolve.
+pub fn slash(path: &Path) -> String {
+    let s = path.display().to_string();
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s
+    }
+}
+
 /// A path relative to `base` when possible, for compact display.
 pub fn display_path(path: &Path, base: &Path, home: Option<&Path>) -> String {
     if let Ok(rel) = path.strip_prefix(base) {
-        return rel.display().to_string();
+        return slash(rel);
     }
     if let Some(h) = home
         && let Ok(rel) = path.strip_prefix(h)
     {
-        return format!("~/{}", rel.display());
+        return format!("~/{}", slash(rel));
     }
-    path.display().to_string()
+    slash(path)
 }
 
 #[cfg(test)]

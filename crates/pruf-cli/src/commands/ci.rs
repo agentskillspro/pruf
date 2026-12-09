@@ -45,8 +45,8 @@ pub async fn run(
     // Lint phase
     for skill_path in &skills {
         let report = check::lint_file(skill_path, &config);
-        let file = skill_path.display();
-        let name = report.name.clone().unwrap_or_else(|| file.to_string());
+        let file = discover::slash(skill_path);
+        let name = report.name.clone().unwrap_or_else(|| file.clone());
         total_score += report.quality() as u32;
 
         let passed = report.valid() && report.quality() >= threshold;
@@ -136,7 +136,7 @@ pub async fn run(
             }
         } else {
             for (skill_path, skill) in &parsed {
-                let file = skill_path.display();
+                let file = discover::slash(skill_path);
                 // Use first trigger as prompt, or a generic one
                 let prompt = skill
                     .metadata

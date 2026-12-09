@@ -92,7 +92,7 @@ pub async fn run(path: Option<PathBuf>, format: String, max_tokens: Option<usize
 }
 
 fn print_report(report: &FileReport) {
-    let path = report.path.display();
+    let path = discover::slash(&report.path);
     let Some(result) = &report.lint else {
         println!("\n\x1b[31mFAIL\x1b[0m {path}");
         println!(

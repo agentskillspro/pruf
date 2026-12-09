@@ -133,9 +133,10 @@ impl ClaudeCodeHarness {
             .clone()
             .or_else(|| std::env::var_os(BINARY_ENV).map(Into::into));
         match configured {
-            Some(p) if p.components().count() > 1 && p.is_relative() => {
-                std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned()
-            }
+            Some(p) if p.components().count() > 1 && p.is_relative() => std::path::absolute(&p)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .into_owned(),
             Some(p) => p.to_string_lossy().into_owned(),
             None => "claude".to_string(),
         }

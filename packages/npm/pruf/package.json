@@ -1,12 +1,21 @@
 {
   "name": "@claudeskillspro/pruf",
   "version": "0.1.0",
-  "description": "Does your Claude skill actually fire? Lint, trace, and diagnose SKILL.md — offline, no account.",
-  "keywords": ["ai", "agents", "skills", "claude", "mcp", "validation", "skill-md", "cli"],
+  "description": "Find out why your Claude Agent Skill doesn't fire, and fix it. Lint, diagnose and CI-gate SKILL.md files. Offline, no account.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "agent-skills",
+    "skill-md",
+    "skills",
+    "lint",
+    "mcp",
+    "cli"
+  ],
   "homepage": "https://pruf.claudeskillspro.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/claudeskillspro/pruf.git"
+    "url": "git+https://github.com/claudeskillspro/pruf.git"
   },
   "license": "MIT",
   "author": "ClaudeSkillPro <contact@claudeskillspro.com>",
@@ -15,7 +24,10 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm run build"
@@ -28,10 +40,11 @@
     "@claudeskillspro/pruf-win32-x64": "0.1.0"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.0.0",
     "typescript": "^5.0.0"
   },
   "engines": {
-    "node": ">=16"
-  }
+    "node": ">=18"
+  },
+  "bugs": "https://github.com/claudeskillspro/pruf/issues"
 }

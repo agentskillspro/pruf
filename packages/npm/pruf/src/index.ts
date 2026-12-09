@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "child_process";
-import { existsSync } from "fs";
+import { chmodSync, existsSync } from "fs";
 import { join, dirname } from "path";
 
 const PLATFORMS: Record<string, string> = { darwin: "darwin", linux: "linux", win32: "win32" };
@@ -43,14 +43,28 @@ function getBinaryPath(): string {
 
   console.error(`pruf binary not found for ${platform}-${arch}.`);
   console.error("Try reinstalling:  npm uninstall @claudeskillspro/pruf && npm install @claudeskillspro/pruf");
-  console.error("Or install via cargo:  cargo install pruf-cli");
+  console.error("Or install via cargo:  cargo install pruf");
   process.exit(1);
+}
+
+function run(binaryPath: string, args: string[]) {
+  return spawnSync(binaryPath, args, { stdio: "inherit", shell: false });
 }
 
 function main(): void {
   const binaryPath = getBinaryPath();
   const args = process.argv.slice(2);
-  const result = spawnSync(binaryPath, args, { stdio: "inherit", shell: false });
+  let result = run(binaryPath, args);
+
+  // Some package managers drop the executable bit; restore it once and retry.
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === "EACCES") {
+    try {
+      chmodSync(binaryPath, 0o755);
+      result = run(binaryPath, args);
+    } catch {
+      // fall through to the error below
+    }
+  }
 
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;
@@ -58,6 +72,9 @@ function main(): void {
     else if (code === "EACCES") console.error(`Failed to execute pruf: permission denied for ${binaryPath}`);
     else console.error(`Failed to execute pruf: ${result.error.message}`);
     process.exit(1);
+  }
+  if (result.signal) {
+    process.kill(process.pid, result.signal);
   }
   process.exit(result.status ?? 1);
 }

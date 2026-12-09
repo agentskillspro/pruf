@@ -59,3 +59,8 @@ pruf-core = { path = "crates/pruf-core", version = "0.1.0" }
 pruf-harness = { path = "crates/pruf-harness", version = "0.1.0" }
 pruf-corpus = { path = "crates/pruf-corpus", version = "0.1.0" }
 pruf-mcp = { path = "crates/pruf-mcp", version = "0.1.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

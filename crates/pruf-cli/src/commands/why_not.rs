@@ -92,7 +92,7 @@ fn print_diagnosis(
 
     println!("\n{color}{mark} \x1b[1m{name}\x1b[0m{color} {verdict}\x1b[0m");
     println!("  Prompt:  \x1b[36m\"{prompt}\"\x1b[0m");
-    println!("  Skill:   {}", skill_path.display());
+    println!("  Skill:   {}", discover::slash(skill_path));
 
     let overlap_color = if score >= OVERLAP_THRESHOLD {
         "\x1b[32m"

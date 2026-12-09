@@ -1,37 +1,25 @@
 # @claudeskillspro/pruf
 
-**Does your Claude skill actually fire?** pruf lints, traces, and diagnoses Agent Skill (`SKILL.md`) files so you can see *why a skill isn't triggering* and fix it — offline, no account required.
+**Find out why your Claude skill doesn't fire, and fix it.**
 
-```bash
-# Lint a skill definition
-npx @claudeskillspro/pruf check ./skills/review/SKILL.md
-
-# Diagnose why a skill didn't fire for a prompt
-npx @claudeskillspro/pruf why-not ./skills/commit/SKILL.md "save my changes"
-
-# Trace the full trigger-matching decision tree
-npx @claudeskillspro/pruf trace ./skills/review/SKILL.md "review this PR"
+```sh
+npx @claudeskillspro/pruf
 ```
 
-This package downloads the prebuilt `pruf` binary for your platform (via per-platform `optionalDependencies`) and runs it — no Rust toolchain needed. Prefer the native install? Use `cargo install pruf-cli`.
+Running it in a project checks every skill Claude Code would load
+(`.claude/skills/` and `~/.claude/skills/`). It reports skills that won't
+load, descriptions Claude can't match, and skills that compete for the same
+prompts, then tells you what to run next. It works offline, with no account.
 
-## What it does
+```sh
+npx @claudeskillspro/pruf why-not .claude/skills/my-skill "the prompt that should use it"
+npx @claudeskillspro/pruf ci . --format github      # in GitHub Actions
+claude mcp add pruf -- npx -y @claudeskillspro/pruf mcp
+```
 
-- **Static lint** — catch missing frontmatter, token-budget overruns, and structural issues in `SKILL.md`.
-- **`why-not` diagnosis** — find the exact reason a skill didn't trigger, with a semantic-overlap score and a suggested description rewrite.
-- **Execution tracing** — inspect trigger matching, context injection, and token usage step by step.
-- **Version compare & bench** — measure trigger rate, quality, latency, and token cost across skill versions.
-- **MCP server** — expose skill validation as tools for Claude Code, Cursor, and other MCP-aware IDEs.
+This package installs a prebuilt native binary for your platform: Linux
+(x64, arm64), macOS (x64, arm64) or Windows (x64). You can also install with
+`cargo install pruf` or from the
+[releases page](https://github.com/claudeskillspro/pruf/releases).
 
-Works with Claude Code, Cursor, Codex, Aider, Opencode, and Droid.
-
-## Part of the ClaudeSkillPro confidence stack
-
-| Question | Tool |
-|---|---|
-| Does the skill fire? | **pruf** (this package) |
-| Is it safe? Can I self-host? | [kungfu](https://kungfu.claudeskillspro.com) |
-| Which model should run it? | [serum](https://serum.claudeskillspro.com) |
-| Does it produce good output? | [ClaudeSkillPro benchmarks](https://www.claudeskillspro.com/benchmarks) |
-
-Docs: https://pruf.claudeskillspro.com · Source: https://github.com/claudeskillspro/pruf · MIT.
+Docs: <https://pruf.claudeskillspro.com/docs/> · Source: <https://github.com/claudeskillspro/pruf> · MIT
