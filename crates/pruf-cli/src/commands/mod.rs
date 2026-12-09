@@ -15,6 +15,7 @@ pub mod publish;
 pub mod registry;
 pub mod results;
 pub mod search;
+pub mod submit;
 pub mod trace;
 pub mod update;
 pub mod why_not;

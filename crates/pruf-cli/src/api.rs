@@ -174,6 +174,38 @@ pub struct LeaderboardEntry {
     pub verified: bool,
 }
 
+/// `POST /v1/pruf/similar`: marketplace skills that compete with yours.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Similar {
+    #[serde(default)]
+    pub results: Vec<SimilarSkill>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SimilarSkill {
+    pub slug: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub overlap: f64,
+    #[serde(default)]
+    pub quality: i64,
+    #[serde(default)]
+    pub verified: bool,
+}
+
+/// `POST /v1/pruf/submissions`: a repo queued for crawling.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Submission {
+    #[serde(default)]
+    pub id: String,
+    pub repo_url: String,
+    #[serde(default)]
+    pub status: String,
+}
+
 /// One SKILL.md sent to cloud CI.
 #[derive(Debug, Clone, Serialize)]
 pub struct SkillInput {
@@ -432,10 +464,26 @@ impl Client {
                 ApiError::Decode(format!("{}{}", self.base, url.path()), e.to_string())
             });
         }
-        let message = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
+        let parsed = serde_json::from_str::<serde_json::Value>(&body).ok();
+        let mut message = parsed
+            .as_ref()
             .and_then(|v| v["error"].as_str().map(String::from))
             .unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_string());
+        // Scan rejections list what was found, file by file.
+        if let Some(findings) = parsed.as_ref().and_then(|v| v["findings"].as_array()) {
+            for f in findings {
+                let at = match (f["file"].as_str(), f["line"].as_u64()) {
+                    (Some(file), Some(line)) => format!("{file}:{line}"),
+                    (Some(file), None) => file.to_string(),
+                    _ => "SKILL.md".to_string(),
+                };
+                message.push_str(&format!(
+                    "\n  {at}: {} ({})",
+                    f["pattern"].as_str().unwrap_or("finding"),
+                    f["severity"].as_str().unwrap_or("?")
+                ));
+            }
+        }
         Err(match status.as_u16() {
             401 => ApiError::Unauthorized,
             402 => ApiError::PaymentRequired(subject.to_string()),
@@ -620,6 +668,26 @@ impl Client {
             path.push_str(&format!("&vertical={}", urlencode(v)));
         }
         self.get(&path, "leaderboard").await
+    }
+
+    /// Marketplace skills whose descriptions overlap `content`'s.
+    pub async fn similar(&self, content: &str, limit: usize) -> Result<Similar, ApiError> {
+        self.post(
+            "/v1/pruf/similar",
+            &serde_json::json!({ "content": content, "limit": limit }),
+            "similar skills",
+        )
+        .await
+    }
+
+    /// Ask AgentSkillsPro to crawl a public GitHub repo for skills.
+    pub async fn submit(&self, repo_url: &str) -> Result<Submission, ApiError> {
+        self.post(
+            "/v1/pruf/submissions",
+            &serde_json::json!({ "repo_url": repo_url }),
+            repo_url,
+        )
+        .await
     }
 
     pub async fn create_ci_job(&self, req: &CiJobRequest) -> Result<CiJobCreated, ApiError> {

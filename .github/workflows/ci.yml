@@ -84,6 +84,23 @@ jobs:
           docker run --rm -v "$PWD/target/x86_64-unknown-linux-musl/release/pruf:/pruf:ro" \
             -v "$PWD/crates/pruf-cli/tests/fixtures/project:/p:ro" -w /p alpine:3 /pruf --version
 
+  docker:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t pruf:ci .
+      - name: Runs offline on the fixtures
+        run: |
+          set +e
+          docker run --rm --network none -v "$PWD/crates/pruf-cli/tests/fixtures/project:/work:ro" pruf:ci ci . --threshold 80
+          code=$?
+          set -e
+          # The fixtures include a skill that must fail.
+          test "$code" = 1
+          docker run --rm --network none -v "$PWD/crates/pruf-cli/tests/fixtures/project:/work:ro" pruf:ci check .claude/skills/code-review
+
   package:
     name: Package (publish dry run)
     runs-on: ubuntu-latest

@@ -1,0 +1,40 @@
+name: Action
+
+# Runs the repository's own GitHub Action (built from source) against the
+# fixture skills, which include a skill that must fail.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  self-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Passing skills pass
+        uses: ./
+        with:
+          path: crates/pruf-cli/tests/fixtures/project/.claude/skills/code-review
+          threshold: "90"
+          version: source
+
+      - name: A broken skill fails the job
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          path: crates/pruf-cli/tests/fixtures/project
+          version: source
+
+      - name: Check the outcomes
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+          SUMMARY: ${{ steps.broken.outputs.summary }}
+        run: |
+          test "$OUTCOME" = "failure" || { echo "::error::expected the broken fixture to fail"; exit 1; }
+          grep -q "pruf: 4 of 5 skills pass" "$SUMMARY" || { echo "::error::summary missing"; cat "$SUMMARY"; exit 1; }
