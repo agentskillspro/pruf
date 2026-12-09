@@ -281,25 +281,37 @@ enum Commands {
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Version to publish
-        #[arg(long, value_name = "VERSION", default_value = "1.0.0")]
-        skill_version: String,
+        /// Version of a new listing [default: 1.0.0]
+        #[arg(long, value_name = "VERSION")]
+        skill_version: Option<String>,
 
-        /// Price in cents (0 = free)
-        #[arg(long, default_value = "0")]
-        price_cents: i64,
+        /// Price in cents of a new listing (0 = free) [default: 0]
+        #[arg(long)]
+        price_cents: Option<i64>,
 
-        /// Industry vertical (legal, finance, healthcare, marketing, hr, general)
-        #[arg(long, default_value = "general")]
-        vertical: String,
+        /// Industry vertical of a new listing (legal, finance, healthcare, marketing, hr, general) [default: general]
+        #[arg(long)]
+        vertical: Option<String>,
 
-        /// Functional category
-        #[arg(long, default_value = "general")]
-        category: String,
+        /// Functional category of a new listing [default: general]
+        #[arg(long)]
+        category: Option<String>,
 
         /// Visible only to your workspace (Enterprise)
         #[arg(long)]
         private: bool,
+
+        /// Re-upload the files of a version that's already published
+        #[arg(long)]
+        replace: bool,
+
+        /// Upload files that look like secrets (.env, private keys, credentials)
+        #[arg(long)]
+        include_sensitive_files: bool,
+
+        /// List the files that would be uploaded, and stop
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -339,6 +351,10 @@ enum Commands {
         /// Install into this project's .claude/skills instead of ~/.claude/skills
         #[arg(long)]
         project: bool,
+
+        /// Replace a same-named skill pruf didn't install, or one you've edited
+        #[arg(long)]
+        force: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -381,6 +397,10 @@ enum Commands {
     Update {
         /// Skill name (omit to update all)
         name: Option<String>,
+
+        /// Overwrite skills you've edited since installing them
+        #[arg(long)]
+        force: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -516,6 +536,9 @@ async fn run(command: Commands) -> Result<bool> {
             vertical,
             category,
             private,
+            replace,
+            include_sensitive_files,
+            dry_run,
             json,
         } => ok(commands::publish::run(commands::publish::Options {
             path,
@@ -524,6 +547,9 @@ async fn run(command: Commands) -> Result<bool> {
             vertical,
             category,
             private,
+            replace,
+            include_sensitive: include_sensitive_files,
+            dry_run,
             json,
         })
         .await),
@@ -536,8 +562,9 @@ async fn run(command: Commands) -> Result<bool> {
         Commands::Install {
             name,
             project,
+            force,
             json,
-        } => ok(commands::install::run(name, project, json).await),
+        } => ok(commands::install::run(name, project, force, json).await),
         Commands::Search {
             query,
             like,
@@ -549,7 +576,9 @@ async fn run(command: Commands) -> Result<bool> {
             (None, None) => unreachable!("clap requires a query or --like"),
         }),
         Commands::Submit { repo, json } => ok(commands::submit::run(repo, json).await),
-        Commands::Update { name, json } => ok(commands::update::run(name, json).await),
+        Commands::Update { name, force, json } => {
+            ok(commands::update::run(name, force, json).await)
+        }
     }
 }
 

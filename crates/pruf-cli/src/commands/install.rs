@@ -6,14 +6,14 @@ use anyhow::Result;
 use crate::api::Client;
 use crate::commands::registry::{self, Scope};
 
-pub async fn run(slug: String, project: bool, json: bool) -> Result<()> {
+pub async fn run(slug: String, project: bool, force: bool, json: bool) -> Result<()> {
     let scope = if project {
         Scope::Project
     } else {
         Scope::Personal
     };
     let client = Client::from_env()?;
-    let installed = registry::install(&client, &slug, scope).await?;
+    let installed = registry::install(&client, &slug, scope, force).await?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&installed)?);

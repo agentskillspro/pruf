@@ -31,6 +31,12 @@ pub struct Skill {
     pub quality: i64,
     #[serde(default)]
     pub eval_score: Option<i64>,
+    /// Visible only to the publisher's workspace.
+    #[serde(default)]
+    pub private: bool,
+    /// Set once a bundle has been uploaded and confirmed for `version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_sha256: Option<String>,
 }
 
 impl Skill {
@@ -354,22 +360,33 @@ const RETRIES: u32 = 3;
 
 impl Client {
     /// Base URL: `PRUF_API_URL`, else saved endpoint, else the default.
-    /// Token: `PRUF_API_KEY`, else saved credentials.
+    /// Token: `PRUF_API_KEY`, else saved credentials, but only when they were
+    /// saved for this same origin: pointing `PRUF_API_URL` at a mirror or a
+    /// dev server must not hand it your production login.
     pub fn from_env() -> Result<Self> {
         let creds = auth::load_credentials();
-        let base = std::env::var("PRUF_API_URL")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| creds.as_ref().map(|c| c.endpoint.clone()))
-            .unwrap_or_else(|| auth::DEFAULT_ENDPOINT.to_string());
-        let token = std::env::var("PRUF_API_KEY")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| creds.map(|c| c.token));
+        let base = endpoint_from_env(creds.as_ref());
+        let token = match env_api_key() {
+            Some(key) => Some(key),
+            None => match creds {
+                Some(c) if same_origin(&c.endpoint, &base) => Some(c.token),
+                Some(c) => {
+                    anstream::eprintln!(
+                        "\x1b[33mnote:\x1b[0m your saved login is for {}, so pruf won't send it to {base}. Set PRUF_API_KEY to authenticate there.",
+                        c.endpoint
+                    );
+                    None
+                }
+                None => None,
+            },
+        };
         Self::new(&base, token)
     }
 
+    /// Refuses plain HTTP except to this machine (or with `PRUF_ALLOW_HTTP=1`):
+    /// the bearer token and install bundles travel over this connection.
     pub fn new(base: &str, token: Option<String>) -> Result<Self> {
+        check_transport(base)?;
         let http = reqwest::Client::builder()
             .user_agent(format!(
                 "pruf/{} ({}-{})",
@@ -444,9 +461,10 @@ impl Client {
                 tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt))).await;
                 continue;
             }
+            // `url` is ours and safe to show; the error's own copy would repeat it.
             return res.map_err(|source| ApiError::Network {
                 url: self.url(path),
-                source,
+                source: source.without_url(),
             });
         }
     }
@@ -624,14 +642,16 @@ impl Client {
             .await
     }
 
-    /// Fetch a presigned bundle URL. Never sends our token, and never echoes
-    /// the URL (it carries its own credential).
-    pub async fn fetch_bundle(&self, url: &str) -> Result<Vec<u8>> {
-        let res = self
+    /// Fetch a presigned bundle URL, at most `max_bytes` of it. Never sends
+    /// our token, and never echoes the URL: it carries its own credential, and
+    /// `reqwest::Error` would print it, so every error drops it first.
+    pub async fn fetch_bundle(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        let mut res = self
             .http
             .get(url)
             .send()
             .await
+            .map_err(|e| anyhow::Error::new(e.without_url()))
             .context("couldn't reach the bundle store")?;
         let status = res.status();
         anyhow::ensure!(
@@ -643,11 +663,28 @@ impl Client {
                 ""
             }
         );
-        Ok(res
-            .bytes()
+        let too_big = || {
+            anyhow::anyhow!(
+                "the bundle is larger than {} MB, the most pruf will install",
+                max_bytes / (1024 * 1024)
+            )
+        };
+        if res.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_big());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = res
+            .chunk()
             .await
+            .map_err(|e| anyhow::Error::new(e.without_url()))
             .context("couldn't read the bundle")?
-            .to_vec())
+        {
+            if bytes.len() + chunk.len() > max_bytes {
+                return Err(too_big());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     pub async fn results(&self, slug: &str) -> Result<SkillResults, ApiError> {
@@ -721,6 +758,7 @@ impl Client {
             .body(bytes)
             .send()
             .await
+            .map_err(|e| anyhow::Error::new(e.without_url()))
             .context("couldn't reach the bundle store")?;
         anyhow::ensure!(
             res.status().is_success(),
@@ -740,6 +778,53 @@ impl Client {
             slug,
         )
         .await
+    }
+}
+
+/// The API base URL: `PRUF_API_URL`, else the saved endpoint, else the default.
+pub fn endpoint_from_env(creds: Option<&Credentials>) -> String {
+    std::env::var("PRUF_API_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| creds.map(|c| c.endpoint.clone()))
+        .unwrap_or_else(|| auth::DEFAULT_ENDPOINT.to_string())
+}
+
+/// `PRUF_API_KEY`, if set and non-empty.
+pub fn env_api_key() -> Option<String> {
+    std::env::var("PRUF_API_KEY").ok().filter(|k| !k.is_empty())
+}
+
+/// Whether two endpoints share scheme, host and port.
+pub fn same_origin(a: &str, b: &str) -> bool {
+    match (reqwest::Url::parse(a), reqwest::Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin() && a.origin().is_tuple(),
+        _ => false,
+    }
+}
+
+fn is_loopback(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn check_transport(base: &str) -> Result<()> {
+    let url = reqwest::Url::parse(base)
+        .with_context(|| format!("`{base}` isn't a valid API URL (check PRUF_API_URL)"))?;
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if is_loopback(&url) => Ok(()),
+        "http" if std::env::var_os("PRUF_ALLOW_HTTP").is_some_and(|v| v == "1") => Ok(()),
+        "http" => anyhow::bail!(
+            "refusing to talk to {base} over plain HTTP: your login and downloads would travel unencrypted. Use https, or set PRUF_ALLOW_HTTP=1 on a network you trust"
+        ),
+        other => anyhow::bail!("`{base}` uses {other}://; the API URL must be https"),
     }
 }
 
@@ -866,7 +951,7 @@ mod tests {
             .await;
         let c = client(&server, Some("aspk_secret")).await;
         c.session().await.unwrap();
-        c.fetch_bundle(&format!("{}/bucket/b.tar.zst?sig=1", server.uri()))
+        c.fetch_bundle(&format!("{}/bucket/b.tar.zst?sig=1", server.uri()), 1024)
             .await
             .unwrap();
         c.put_bundle(&format!("{}/bucket/up?sig=1", server.uri()), vec![1])
@@ -945,6 +1030,106 @@ mod tests {
             c.require("pruf_ci").await,
             Err(ApiError::Unsupported(_))
         ));
+    }
+
+    /// Presigned URLs carry their own credential; no error may print one.
+    #[tokio::test]
+    async fn transfer_errors_never_print_the_presigned_url() {
+        let server = MockServer::start().await;
+        // A redirect to a port nothing listens on, and a redirect loop.
+        Mock::given(method("GET"))
+            .and(path("/bucket/hop"))
+            .respond_with(ResponseTemplate::new(302).insert_header(
+                "location",
+                "http://127.0.0.1:9/next?X-Amz-Signature=SECRET2",
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/bucket/loop"))
+            .respond_with(ResponseTemplate::new(302).insert_header(
+                "location",
+                format!("{}/bucket/loop?X-Amz-Signature=SECRET3", server.uri()).as_str(),
+            ))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/bucket/gone"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&server)
+            .await;
+        let c = client(&server, Some("aspk_secret")).await;
+        let urls = [
+            "http://127.0.0.1:9/b.tar.zst?X-Amz-Signature=SECRET1".to_string(),
+            format!("{}/bucket/hop?X-Amz-Signature=SECRET1", server.uri()),
+            format!("{}/bucket/loop?X-Amz-Signature=SECRET1", server.uri()),
+            format!("{}/bucket/gone?X-Amz-Signature=SECRET1", server.uri()),
+        ];
+        for url in &urls {
+            let err = c.fetch_bundle(url, 1024).await.unwrap_err();
+            for shown in [format!("{err:#}"), format!("{err:?}")] {
+                assert!(!shown.contains("SECRET"), "leaked in: {shown}");
+                assert!(!shown.contains("X-Amz"), "leaked in: {shown}");
+            }
+            let err = c.put_bundle(url, vec![1]).await.unwrap_err();
+            for shown in [format!("{err:#}"), format!("{err:?}")] {
+                assert!(!shown.contains("SECRET"), "leaked in: {shown}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_bundle_stops_at_the_size_cap() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/bucket/big"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0u8; 4096]))
+            .mount(&server)
+            .await;
+        let c = client(&server, None).await;
+        let url = format!("{}/bucket/big", server.uri());
+        assert!(c.fetch_bundle(&url, 4096).await.is_ok());
+        let err = c.fetch_bundle(&url, 4095).await.unwrap_err();
+        assert!(err.to_string().contains("larger than"), "{err:#}");
+    }
+
+    #[test]
+    fn origins() {
+        assert!(same_origin(
+            "https://api.agentskillspro.com",
+            "https://api.agentskillspro.com/"
+        ));
+        assert!(same_origin(
+            "https://api.agentskillspro.com:443",
+            "https://api.agentskillspro.com"
+        ));
+        assert!(!same_origin(
+            "https://api.agentskillspro.com",
+            "https://api.agentskillspro.com.evil.dev"
+        ));
+        assert!(!same_origin(
+            "https://api.agentskillspro.com",
+            "http://api.agentskillspro.com"
+        ));
+        assert!(!same_origin(
+            "http://127.0.0.1:8080",
+            "http://127.0.0.1:8081"
+        ));
+        assert!(!same_origin("not a url", "not a url"));
+    }
+
+    #[test]
+    fn plain_http_only_to_this_machine() {
+        assert!(check_transport("https://api.agentskillspro.com").is_ok());
+        assert!(check_transport("http://localhost:8080").is_ok());
+        assert!(check_transport("http://127.0.0.1:18086").is_ok());
+        assert!(check_transport("http://[::1]:8080").is_ok());
+        assert!(check_transport("ftp://api.agentskillspro.com").is_err());
+        assert!(check_transport("api.agentskillspro.com").is_err());
+        if std::env::var_os("PRUF_ALLOW_HTTP").is_none() {
+            let err = check_transport("http://api.agentskillspro.com").unwrap_err();
+            assert!(err.to_string().contains("plain HTTP"));
+        }
     }
 
     #[test]
