@@ -170,16 +170,25 @@ pub enum FailureMode {
     Unknown,
 }
 
-/// Result of comparing two skill versions
+/// Result of comparing two skill versions. Built by [`crate::compare::compare`];
+/// see that module for units and the recommendation policy.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompareResult {
-    /// Results for version 1
+    /// Results for version 1, one per prompt
     pub v1_results: Vec<SkillResult>,
 
-    /// Results for version 2
+    /// Results for version 2, one per prompt
     pub v2_results: Vec<SkillResult>,
 
-    /// Comparison metrics
+    /// Summary for version 1
+    #[serde(default)]
+    pub v1: SideStats,
+
+    /// Summary for version 2
+    #[serde(default)]
+    pub v2: SideStats,
+
+    /// Comparison metrics (v2 minus v1)
     pub comparison: CompareMetrics,
 
     /// Recommendation
@@ -195,7 +204,7 @@ pub struct SkillResult {
     /// Prompt used
     pub prompt: String,
 
-    /// Whether the skill triggered
+    /// Whether the skill triggered (meaningless when `error` is set)
     pub triggered: bool,
 
     /// Quality score (0-100)
@@ -209,22 +218,61 @@ pub struct SkillResult {
 
     /// Output produced
     pub output: String,
+
+    /// Why the run failed. Failed runs are left out of every runtime metric.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
-/// Comparison metrics between two skill versions
+/// One version's side of a comparison.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SideStats {
+    /// Lint quality score (0-100)
+    pub quality_score: u8,
+
+    /// Static SKILL.md size in tokens
+    pub skill_tokens: usize,
+
+    /// Prompts run
+    pub runs: usize,
+
+    /// Runs that completed
+    pub successful_runs: usize,
+
+    /// Runs that errored
+    pub failed_runs: usize,
+
+    /// Runs used for the runtime metrics: prompts where both versions succeeded
+    pub compared_runs: usize,
+
+    /// Share of compared runs where the skill fired, 0.0-1.0
+    pub trigger_rate: Option<f64>,
+
+    /// Mean tokens per compared run
+    pub avg_tokens: Option<i64>,
+
+    /// Mean latency per compared run (ms)
+    pub avg_latency_ms: Option<i64>,
+}
+
+/// Comparison metrics between two skill versions (v2 minus v1). Runtime
+/// deltas are `None` when no prompts ran or too many runs failed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompareMetrics {
-    /// Change in trigger rate (percentage points)
-    pub trigger_rate_delta: f64,
+    /// Change in trigger rate as a fraction (-1.0..=1.0); x100 for percentage points
+    pub trigger_rate_delta: Option<f64>,
 
-    /// Change in quality score
+    /// Change in lint quality score (points)
     pub quality_score_delta: f64,
 
-    /// Change in token cost
-    pub token_cost_delta: i64,
+    /// Change in static SKILL.md size (tokens)
+    pub skill_tokens_delta: i64,
 
-    /// Change in latency (ms)
-    pub latency_delta_ms: i64,
+    /// Change in mean tokens per run
+    pub run_tokens_delta: Option<i64>,
+
+    /// Change in mean latency per run (ms)
+    pub latency_delta_ms: Option<i64>,
 }
 
 /// Recommendation from comparison

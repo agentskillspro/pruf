@@ -19,6 +19,7 @@
 //! # }
 //! ```
 
+pub mod compare;
 pub mod competition;
 pub mod diagnose;
 pub mod error;
@@ -30,6 +31,7 @@ pub mod token;
 pub mod trace;
 pub mod types;
 
+pub use compare::{CompareSide, compare};
 pub use competition::{SkillArena, SkillChoice};
 pub use diagnose::{Competitor, Conflict, find_conflicts, why_not};
 pub use error::PrufError;
@@ -40,5 +42,5 @@ pub use scoring::{overlap_above_threshold, semantic_overlap, skill_overlap};
 pub use token::count_tokens;
 pub use types::{
     CompareMetrics, CompareResult, DecisionNode, DecisionOutcome, DiagnoseResult, FailureMode,
-    Frontmatter, Recommendation, Skill, SkillMetadata, SkillResult, TraceResult,
+    Frontmatter, Recommendation, SideStats, Skill, SkillMetadata, SkillResult, TraceResult,
 };

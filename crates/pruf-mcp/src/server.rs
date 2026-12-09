@@ -1,8 +1,17 @@
 //! MCP server implementation
+//!
+//! Requests are read continuously: `tools/call` runs in its own task (at most
+//! [`MAX_CONCURRENT_CALLS`] at once) so `ping`, `tools/list` and
+//! `notifications/cancelled` are handled while a slow agent run is in
+//! progress. Every response goes through a single writer task, one line each.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, Write};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::{AbortHandle, JoinSet};
 
 use crate::tools;
 
@@ -72,14 +81,41 @@ const TOOL_ALIASES: &[(&str, &str)] = &[
     ("skill_compare", "skill/compare"),
 ];
 
+/// Tool calls that may run at once; the rest wait their turn.
+pub const MAX_CONCURRENT_CALLS: usize = 4;
+
 /// Run the MCP server (stdio transport)
 pub async fn run() -> Result<()> {
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout();
+    serve(tokio::io::stdin(), tokio::io::stdout()).await
+}
 
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.is_empty() {
+/// Serve MCP over any line-delimited byte stream. Returns once `input` ends
+/// and every running tool call has answered.
+pub async fn serve<R, W>(input: R, output: W) -> Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let writer = tokio::spawn(async move {
+        let mut output = output;
+        while let Some(line) = rx.recv().await {
+            output.write_all(line.as_bytes()).await?;
+            output.write_all(b"\n").await?;
+            output.flush().await?;
+        }
+        std::io::Result::Ok(())
+    });
+
+    // Running tool calls by JSON-RPC id, so a cancellation can abort them.
+    let running: Arc<Mutex<HashMap<String, AbortHandle>>> = Arc::default();
+    let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLS));
+    let mut calls = JoinSet::new();
+    let mut lines = BufReader::new(input).lines();
+
+    while let Some(line) = lines.next_line().await? {
+        while calls.try_join_next().is_some() {}
+        if line.trim().is_empty() {
             continue;
         }
 
@@ -95,23 +131,58 @@ pub async fn run() -> Result<()> {
                         message: format!("Parse error: {}", e),
                     }),
                 };
-                writeln!(stdout, "{}", serde_json::to_string(&error_response)?)?;
-                stdout.flush()?;
+                send(&tx, &error_response);
                 continue;
             }
         };
 
-        // Notifications (no id) never get a response.
-        if request.id.is_none() {
+        let Some(id) = request.id.clone() else {
+            // Notifications never get a response; a cancellation stops the
+            // call it names (its process is killed when the task is dropped).
+            if request.method == "notifications/cancelled"
+                && let Some(target) = request.params.as_ref().and_then(|p| p.get("requestId"))
+                && let Some(call) = running.lock().unwrap().remove(&target.to_string())
+            {
+                call.abort();
+            }
+            continue;
+        };
+
+        if request.method != "tools/call" {
+            send(&tx, &handle_request(request).await);
             continue;
         }
 
-        let response = handle_request(request).await;
-        writeln!(stdout, "{}", serde_json::to_string(&response)?)?;
-        stdout.flush()?;
+        let key = id.to_string();
+        let (tx, permits, running_in_task) = (tx.clone(), permits.clone(), running.clone());
+        // Hold the lock across spawn + insert so a fast call can't finish
+        // (and remove itself) before it's registered.
+        let mut map = running.lock().unwrap();
+        let task_key = key.clone();
+        let handle = calls.spawn(async move {
+            let _permit = permits.acquire_owned().await;
+            let response = handle_request(request).await;
+            running_in_task.lock().unwrap().remove(&task_key);
+            send(&tx, &response);
+        });
+        map.insert(key, handle);
+        drop(map);
     }
 
+    // Input closed: let running calls answer, then flush.
+    while calls.join_next().await.is_some() {}
+    drop(tx);
+    writer.await??;
     Ok(())
+}
+
+fn send(tx: &mpsc::UnboundedSender<String>, response: &McpResponse) {
+    match serde_json::to_string(response) {
+        Ok(line) => {
+            let _ = tx.send(line);
+        }
+        Err(e) => tracing::error!("serialize response: {e}"),
+    }
 }
 
 /// Handle an MCP request
@@ -228,25 +299,32 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
             },
             {
                 "name": "skill_compare",
-                "description": "Benchmark skill v1 against v2",
+                "description": "Compare skill v1 with v2: lint quality and size, plus trigger rate, tokens and latency over real agent runs when test_prompts are given (two runs per prompt). Same numbers and verdict as `pruf compare`; rates are fractions 0-1.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "skill_v1_path": {
                             "type": "string",
-                            "description": "Path to skill v1"
+                            "description": "Path to skill v1's SKILL.md"
                         },
                         "skill_v2_path": {
                             "type": "string",
-                            "description": "Path to skill v2"
+                            "description": "Path to skill v2's SKILL.md"
                         },
                         "test_prompts": {
                             "type": "array",
                             "items": { "type": "string" },
-                            "description": "Prompts to test against both versions"
+                            "maxItems": tools::compare::MAX_PROMPTS,
+                            "description": "Prompts both versions should fire on. Omit for a static (lint-only) comparison."
+                        },
+                        "agent": {
+                            "type": "string",
+                            "description": "Agent to run the prompts on",
+                            "enum": ["claude", "cursor", "codex", "opencode", "aider", "droid"],
+                            "default": "claude"
                         }
                     },
-                    "required": ["skill_v1_path", "skill_v2_path", "test_prompts"]
+                    "required": ["skill_v1_path", "skill_v2_path"]
                 }
             }
         ]
