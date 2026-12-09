@@ -588,6 +588,48 @@ async fn publish_uploads_and_confirms() {
 }
 
 #[tokio::test]
+async fn publish_rejected_by_scan_says_why() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "slug": "code-review" })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "upload_url": format!("{}/bucket/up", env.server.uri())
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/up"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle/confirm"))
+        .respond_with(ResponseTemplate::new(422).set_body_json(json!({
+            "error": "the security scan blocked this bundle",
+            "findings": [{ "file": "scripts/setup.sh", "line": 2, "pattern": "download piped to shell", "severity": "critical" }]
+        })))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains(
+            "security scan blocked this bundle",
+        ))
+        .stderr(predicate::str::contains(
+            "scripts/setup.sh:2: download piped to shell (critical)",
+        ));
+}
+
+#[tokio::test]
 async fn publish_name_taken_by_someone_else() {
     let env = Env::new().await;
     let dir = env.write_skill("code-review", SKILL);
@@ -789,7 +831,7 @@ async fn submit_queues_a_repo() {
     env.capabilities(&["pruf_submissions"]).await;
     Mock::given(method("POST"))
         .and(path("/v1/pruf/submissions"))
-        .and(header("authorization", "Bearer cspk_sub"))
+        .and(header("authorization", "Bearer aspk_sub"))
         .and(body_partial_json(json!({ "repo_url": "https://github.com/acme/skills" })))
         .respond_with(ResponseTemplate::new(202).set_body_json(
             json!({ "id": "sub_1", "repo_url": "https://github.com/acme/skills", "status": "queued" }),
@@ -799,7 +841,7 @@ async fn submit_queues_a_repo() {
 
     let mut cmd = env.pruf();
     cmd.args(["submit", "git@github.com:acme/skills.git"])
-        .env("PRUF_API_KEY", "cspk_sub");
+        .env("PRUF_API_KEY", "aspk_sub");
     run(cmd)
         .await
         .success()
@@ -811,7 +853,7 @@ async fn submit_rejects_non_github_urls_and_needs_login() {
     let env = Env::new().await;
     let mut cmd = env.pruf();
     cmd.args(["submit", "https://gitlab.com/a/b"])
-        .env("PRUF_API_KEY", "cspk_x");
+        .env("PRUF_API_KEY", "aspk_x");
     run(cmd)
         .await
         .code(2)

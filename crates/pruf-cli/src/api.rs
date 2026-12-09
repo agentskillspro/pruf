@@ -464,10 +464,26 @@ impl Client {
                 ApiError::Decode(format!("{}{}", self.base, url.path()), e.to_string())
             });
         }
-        let message = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
+        let parsed = serde_json::from_str::<serde_json::Value>(&body).ok();
+        let mut message = parsed
+            .as_ref()
             .and_then(|v| v["error"].as_str().map(String::from))
             .unwrap_or_else(|| status.canonical_reason().unwrap_or("error").to_string());
+        // Scan rejections list what was found, file by file.
+        if let Some(findings) = parsed.as_ref().and_then(|v| v["findings"].as_array()) {
+            for f in findings {
+                let at = match (f["file"].as_str(), f["line"].as_u64()) {
+                    (Some(file), Some(line)) => format!("{file}:{line}"),
+                    (Some(file), None) => file.to_string(),
+                    _ => "SKILL.md".to_string(),
+                };
+                message.push_str(&format!(
+                    "\n  {at}: {} ({})",
+                    f["pattern"].as_str().unwrap_or("finding"),
+                    f["severity"].as_str().unwrap_or("?")
+                ));
+            }
+        }
         Err(match status.as_u16() {
             401 => ApiError::Unauthorized,
             402 => ApiError::PaymentRequired(subject.to_string()),
