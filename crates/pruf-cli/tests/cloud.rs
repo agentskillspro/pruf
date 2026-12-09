@@ -1167,9 +1167,12 @@ async fn ci_cloud_rejects_incomplete_results() {
 }
 
 #[tokio::test]
-async fn ci_cloud_doesnt_upload_files_that_arent_skills() {
+async fn ci_cloud_doesnt_upload_files_that_dont_parse() {
     let env = Env::new().await;
-    env.write_skill(".claude/skills/notes", "just some notes, no frontmatter\n");
+    env.write_skill(
+        ".claude/skills/notes",
+        "---\nname: notes\ndescription: never closed\n",
+    );
     // No mocks: nothing is uploaded, so no login or API is needed.
     let mut cmd = env.pruf();
     cmd.args(["ci", ".", "--cloud"]);

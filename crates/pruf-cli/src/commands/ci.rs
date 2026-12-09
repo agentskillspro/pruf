@@ -457,7 +457,7 @@ enum Rejected {
 }
 
 /// Read `file` for upload, refusing anything that resolves outside `root`
-/// or doesn't parse as a skill.
+/// or doesn't parse at all.
 fn upload_input(file: &Path, root: &Path) -> Result<crate::api::SkillInput, Rejected> {
     let real = file
         .canonicalize()
@@ -473,13 +473,10 @@ fn upload_input(file: &Path, root: &Path) -> Result<crate::api::SkillInput, Reje
     }
     let content = std::fs::read_to_string(&real)
         .map_err(|e| Rejected::NotASkill(format!("couldn't read it: {e}")))?;
-    let skill = pruf_core::parse_skill(&content)
+    // A file inside the root is the user's own SKILL.md even without
+    // frontmatter: upload it so the job reports E005 exactly as a local run.
+    pruf_core::parse_skill(&content)
         .map_err(|e| Rejected::NotASkill(format!("not uploaded: {e}")))?;
-    if !skill.frontmatter.present {
-        return Err(Rejected::NotASkill(
-            "not uploaded: no YAML frontmatter, so this isn't a SKILL.md".into(),
-        ));
-    }
     Ok(crate::api::SkillInput {
         path: discover::slash(file),
         content,
