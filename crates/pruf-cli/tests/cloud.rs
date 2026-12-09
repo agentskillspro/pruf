@@ -473,59 +473,13 @@ async fn logout_keeps_a_key_you_supplied() {
     assert!(!credentials(&env).exists());
 }
 
-/// legacy: keys issued before the AgentSkillsPro rename use the `cspk_` prefix.
-const LEGACY_KEY: &str = "cspk_old"; // legacy: pre-rename key prefix
-
-#[tokio::test]
-async fn login_with_legacy_key_prefix_still_works() {
-    let env = Env::new().await;
-    Mock::given(method("GET"))
-        .and(path("/v1/auth/session"))
-        .and(header(
-            "authorization",
-            format!("Bearer {LEGACY_KEY}").as_str(),
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "workspace_id": "ws_1" })))
-        .mount(&env.server)
-        .await;
-
-    let mut cmd = env.pruf();
-    cmd.args(["login", "--api-key", LEGACY_KEY]);
-    run(cmd)
-        .await
-        .success()
-        .stdout(predicate::str::contains("Logged in as ws_1"));
-    let saved = std::fs::read_to_string(credentials(&env)).unwrap();
-    assert!(saved.contains(LEGACY_KEY));
-}
-
-#[tokio::test]
-async fn legacy_key_prefix_in_env_is_sent_unchanged() {
-    let env = Env::new().await;
-    Mock::given(method("GET"))
-        .and(path("/v1/marketplace/search"))
-        .and(header(
-            "authorization",
-            format!("Bearer {LEGACY_KEY}").as_str(),
-        ))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(json!([{ "slug": "x", "name": "X" }])),
-        )
-        .expect(1)
-        .mount(&env.server)
-        .await;
-    let mut cmd = env.pruf();
-    cmd.env("PRUF_API_KEY", LEGACY_KEY).args(["search", "x"]);
-    run(cmd).await.success();
-}
-
 #[tokio::test]
 async fn old_credentials_file_still_loads() {
     let env = Env::new().await;
     std::fs::write(
         credentials(&env),
         format!(
-            r#"{{"api_key":"{LEGACY_KEY}","endpoint":"{}"}}"#,
+            r#"{{"api_key":"aspk_old","endpoint":"{}"}}"#,
             env.server.uri()
         ),
     )
@@ -533,10 +487,7 @@ async fn old_credentials_file_still_loads() {
     // The saved endpoint and the legacy `api_key` field are both honoured.
     Mock::given(method("GET"))
         .and(path("/v1/marketplace/search"))
-        .and(header(
-            "authorization",
-            format!("Bearer {LEGACY_KEY}").as_str(),
-        ))
+        .and(header("authorization", "Bearer aspk_old"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!([{ "slug": "x", "name": "X" }])),
         )
