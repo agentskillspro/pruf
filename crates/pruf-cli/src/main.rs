@@ -110,7 +110,7 @@ enum Commands {
         #[arg(short, long, default_value = "claude")]
         agent: String,
 
-        /// Model to use (e.g. ollama-cloud/gemma3:4b)
+        /// Model to use (e.g. sonnet, haiku, opus)
         #[arg(short, long)]
         model: Option<String>,
 
@@ -178,7 +178,7 @@ enum Commands {
         #[arg(long, default_value = "claude")]
         harness: String,
 
-        /// Comma-separated models to test (e.g. ollama-cloud/gemma3:4b,ollama-cloud/qwen3.5:397b)
+        /// Comma-separated models to test (e.g. sonnet,haiku)
         #[arg(short, long, value_delimiter = ',')]
         models: Option<Vec<String>>,
 
@@ -253,7 +253,7 @@ enum Commands {
 
     /// Log in to AgentSkillsPro
     Login {
-        /// API key (prompted interactively if not provided)
+        /// Use an API key instead of the browser device-code flow (or set PRUF_API_KEY)
         #[arg(long)]
         api_key: Option<String>,
     },
