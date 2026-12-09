@@ -24,7 +24,7 @@ pub fn pruf_home() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("PRUF_HOME").filter(|v| !v.is_empty()) {
         return Ok(PathBuf::from(dir));
     }
-    dirs::home_dir()
+    crate::discover::home_dir()
         .map(|h| h.join(".pruf"))
         .context("couldn't find your home directory; set PRUF_HOME")
 }

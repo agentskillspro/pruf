@@ -20,7 +20,7 @@ pub enum Scope {
 impl Scope {
     pub fn dir(self) -> Result<PathBuf> {
         Ok(match self {
-            Scope::Personal => dirs::home_dir()
+            Scope::Personal => crate::discover::home_dir()
                 .context("couldn't find your home directory")?
                 .join(".claude/skills"),
             Scope::Project => std::env::current_dir()?.join(".claude/skills"),

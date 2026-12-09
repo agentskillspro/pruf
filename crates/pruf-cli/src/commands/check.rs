@@ -56,7 +56,7 @@ pub async fn run(path: Option<PathBuf>, format: String, max_tokens: Option<usize
         Some(p) => discover::skill_files(p)?,
         None => {
             let cwd = std::env::current_dir()?;
-            discover::installed(&cwd, dirs::home_dir().as_deref())
+            discover::installed(&cwd, crate::discover::home_dir().as_deref())
                 .into_iter()
                 .map(|f| f.path)
                 .collect()

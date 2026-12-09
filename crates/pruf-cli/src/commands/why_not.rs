@@ -48,7 +48,7 @@ pub async fn run(skill_path: PathBuf, prompt: String, all: bool, json: bool) -> 
 /// Every other installed skill (project + ~/.claude/skills).
 fn load_other_skills(skill_path: &Path) -> Result<Vec<(String, Skill)>> {
     let cwd = std::env::current_dir()?;
-    let home = dirs::home_dir();
+    let home = crate::discover::home_dir();
     let me = skill_path.canonicalize().ok();
     Ok(discover::installed(&cwd, home.as_deref())
         .into_iter()

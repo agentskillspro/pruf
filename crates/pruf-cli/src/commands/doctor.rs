@@ -59,7 +59,7 @@ struct Report {
 /// Returns whether every skill is free of errors.
 pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
     let cwd = std::env::current_dir()?;
-    let home = dirs::home_dir();
+    let home = crate::discover::home_dir();
     let base = path.clone().unwrap_or_else(|| cwd.clone());
 
     let found: Vec<Found> = match &path {

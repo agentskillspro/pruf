@@ -13,6 +13,15 @@ const HIDDEN_SKILL_DIRS: &[&str] = &[".claude", ".agents", ".cursor", ".codex"];
 /// Maximum directory depth for a project-wide scan.
 const MAX_DEPTH: usize = 8;
 
+/// The user's home directory. `$HOME` wins when set (also on Windows, where
+/// Git Bash sets it and `dirs` would otherwise ignore it).
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
+}
+
 /// Where a discovered skill came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {

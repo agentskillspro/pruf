@@ -586,7 +586,7 @@ fn build_arena(
     // Try auto-discover from ~/.claude/skills/
     if skills_dir.is_none()
         && compete_with.is_none()
-        && let Some(home) = dirs::home_dir()
+        && let Some(home) = crate::discover::home_dir()
     {
         let claude_skills = home.join(".claude").join("skills");
         if claude_skills.exists() {

@@ -6,6 +6,14 @@ use crate::types::{Frontmatter, Skill, SkillMetadata};
 
 /// Parse a SKILL.md file into a Skill struct
 pub fn parse_skill(content: &str) -> Result<Skill> {
+    // Same result whichever line endings the file was saved with.
+    let normalized;
+    let content = if content.contains('\r') {
+        normalized = content.replace("\r\n", "\n");
+        normalized.as_str()
+    } else {
+        content
+    };
     let (metadata, markdown) = parse_frontmatter(content)?;
     let name = extract_name(&markdown, &metadata)?;
     let description = metadata
@@ -439,5 +447,16 @@ Some content without a heading."#;
         let content = "# Token Skill\n\nThis has some content that should produce tokens.";
         let skill = parse_skill(content).unwrap();
         assert!(skill.token_count > 0);
+    }
+
+    #[test]
+    fn crlf_and_lf_parse_identically() {
+        let lf = "---\nname: x\ndescription: Review PRs. Use when asked to review.\n---\n\n# X\n\nBody line.\n";
+        let crlf = lf.replace('\n', "\r\n");
+        let a = parse_skill(lf).unwrap();
+        let b = parse_skill(&crlf).unwrap();
+        assert_eq!(a.token_count, b.token_count);
+        assert_eq!(a.description, b.description);
+        assert_eq!(a.content, b.content);
     }
 }
