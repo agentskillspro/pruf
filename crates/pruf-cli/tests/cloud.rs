@@ -526,7 +526,7 @@ async fn publish_uploads_and_confirms() {
 }
 
 #[tokio::test]
-async fn publish_name_taken() {
+async fn publish_name_taken_by_someone_else() {
     let env = Env::new().await;
     let dir = env.write_skill("code-review", SKILL);
     Mock::given(method("POST"))
@@ -534,12 +534,56 @@ async fn publish_name_taken() {
         .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "slug taken" })))
         .mount(&env.server)
         .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&env.server)
+        .await;
     let mut cmd = env.pruf();
     cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
     run(cmd)
         .await
         .code(2)
-        .stderr(predicate::str::contains("already on AgentSkillsPro"));
+        .stderr(predicate::str::contains("already taken"));
+}
+
+#[tokio::test]
+async fn publish_resumes_own_unfinished_listing() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "slug taken" })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "upload_url": format!("{}/bucket/up", env.server.uri())
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/up"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle/confirm"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "slug": "code-review", "version": "1.0.0", "scan": "clean" }),
+            ),
+        )
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    run(cmd)
+        .await
+        .success()
+        .stderr(predicate::str::contains("uploading the bundle again"))
+        .stdout(predicate::str::contains("Published code-review"));
 }
 
 // ---------------------------------------------------------------------------

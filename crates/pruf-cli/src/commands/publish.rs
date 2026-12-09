@@ -75,17 +75,28 @@ pub async fn run(o: Options) -> Result<()> {
         version: o.version,
         private: o.private,
     };
-    match client.create_listing(&listing).await {
-        Ok(_) => {}
-        Err(ApiError::Conflict(msg)) => bail!(
-            "`{}` is already on AgentSkillsPro ({msg}). Rename the skill, or publish new \
-             versions from the console.",
+    // A listing that already exists is fine if it's ours: an earlier publish may
+    // have stopped before the upload. The upload-URL route is owner-only, so it
+    // tells us which case this is.
+    let resumed = match client.create_listing(&listing).await {
+        Ok(_) => false,
+        Err(ApiError::Conflict(_)) => true,
+        Err(e) => return Err(e.into()),
+    };
+    let upload = match client.bundle_upload_url(&listing.slug).await {
+        Ok(u) => u,
+        Err(ApiError::Forbidden(_) | ApiError::NotFound(_)) if resumed => bail!(
+            "the name `{}` is already taken on AgentSkillsPro; rename the skill (its frontmatter `name`)",
             listing.slug
         ),
         Err(e) => return Err(e.into()),
+    };
+    if resumed && !o.json {
+        eprintln!(
+            "`{}` is already listed under your account; uploading the bundle again.",
+            listing.slug
+        );
     }
-
-    let upload = client.bundle_upload_url(&listing.slug).await?;
     if let Some(max) = upload.max_bytes {
         anyhow::ensure!(
             bundle.len() as u64 <= max,
