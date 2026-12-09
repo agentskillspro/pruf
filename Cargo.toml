@@ -64,3 +64,7 @@ pruf-mcp = { path = "crates/pruf-mcp", version = "0.1.0" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# wasm-bindgen needs the target_features section that `strip` removes.
+[profile.release.package.pruf-wasm]
+strip = false

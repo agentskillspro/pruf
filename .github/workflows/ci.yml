@@ -61,7 +61,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p pruf-wasm --target wasm32-unknown-unknown --release --locked
+      - uses: jetli/wasm-pack-action@v0.4.0
+      # The playground build, including wasm-opt (which caught a stripped
+      # target_features section once).
+      - run: wasm-pack build crates/pruf-wasm --release --target web
 
   static-binary:
     name: Static Linux binary
