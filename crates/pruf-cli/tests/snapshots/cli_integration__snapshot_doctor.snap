@@ -4,7 +4,7 @@ expression: "snapshot_output(&p, &[])"
 ---
 exit: Some(1)
 
-pruf skills health check · 5 skills (5 found)
+pruf skills health check · 5 skills
 
   STATUS SKILL         QUALITY  TOKENS  TOP ISSUE
   PASS   code-review       100      43  
@@ -22,4 +22,4 @@ Skills competing for the same prompts
 Next
   → Fix Deploy helper: pruf check .claude/skills/no-frontmatter/SKILL.md
   → Separate overlapping skills: pruf why-not .claude/skills/commit-helper "<a prompt meant for it>" --all
-  → Block broken skills in CI: pruf ci --format github  (https://pruf.agentskillspro.com/docs/ci-integration/)
+  → Block broken skills in CI: pruf ci --format github

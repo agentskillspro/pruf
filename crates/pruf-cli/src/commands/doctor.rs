@@ -175,9 +175,7 @@ fn next_steps(rows: &[Row], conflicts: &[ConflictRow], parsed: &[(usize, Skill)]
         ));
     }
 
-    steps.push(format!(
-        "Block broken skills in CI: pruf ci --format github  ({DOCS}ci-integration/)"
-    ));
+    steps.push("Block broken skills in CI: pruf ci --format github".to_string());
     steps.truncate(3);
     steps
 }
@@ -203,12 +201,12 @@ fn print_report(report: &Report) {
         .filter(|r| r.source == "personal")
         .count();
     let summary = if personal > 0 {
-        format!("{} project, {} personal", n - personal, personal)
+        format!(" {DIM}({} project, {} personal){RESET}", n - personal, personal)
     } else {
-        format!("{n} found")
+        String::new()
     };
     println!(
-        "\n{BOLD}pruf{RESET} skills health check {DIM}·{RESET} {n} skill{} {DIM}({summary}){RESET}\n",
+        "\n{BOLD}pruf{RESET} skills health check {DIM}·{RESET} {n} skill{}{summary}\n",
         if n == 1 { "" } else { "s" }
     );
 
