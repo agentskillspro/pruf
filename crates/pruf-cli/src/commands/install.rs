@@ -56,17 +56,13 @@ fn today_string() -> String {
         .args(["+%Y-%m-%d"])
         .output();
     match output {
-        Ok(o) if o.status.success() => {
-            String::from_utf8_lossy(&o.stdout).trim().to_string()
-        }
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
         _ => "unknown".to_string(),
     }
 }
 
 pub async fn run(name: String, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     let client = reqwest::Client::new();
     let url = format!("{}/api/skills/{}/install", creds.endpoint, name);
@@ -146,31 +142,24 @@ async fn download_skill_file(git_url: &str, file_path: &str) -> Result<String> {
         .output();
 
     if let Ok(o) = output
-        && o.status.success() {
-            // git archive outputs a tar; extract the file content
-            // Fall through to raw URL approach for simplicity
-            let _ = o;
-        }
+        && o.status.success()
+    {
+        // git archive outputs a tar; extract the file content
+        // Fall through to raw URL approach for simplicity
+        let _ = o;
+    }
 
     // Build a raw file URL for common hosts
     let raw_url = if git_url.contains("github.com") {
         let base = git_url
             .trim_end_matches(".git")
             .replace("git@github.com:", "https://github.com/");
-        format!(
-            "{}/raw/main/{}",
-            base,
-            file_path.trim_start_matches('/')
-        )
+        format!("{}/raw/main/{}", base, file_path.trim_start_matches('/'))
     } else if git_url.contains("gitlab.com") {
         let base = git_url
             .trim_end_matches(".git")
             .replace("git@gitlab.com:", "https://gitlab.com/");
-        format!(
-            "{}/-/raw/main/{}",
-            base,
-            file_path.trim_start_matches('/')
-        )
+        format!("{}/-/raw/main/{}", base, file_path.trim_start_matches('/'))
     } else {
         // Generic: assume the URL is directly fetchable or try as-is
         format!(

@@ -4,10 +4,10 @@ use async_trait::async_trait;
 use pruf_core::Skill;
 use std::time::Instant;
 
+use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
 use crate::traits::{ExecutionResult, Harness};
-use crate::HarnessType;
 
 /// opencode harness adapter
 pub struct OpencodeHarness {
@@ -127,9 +127,8 @@ impl Harness for OpencodeHarness {
             HarnessError::ExecutionFailed(format!("Failed to create temp directory: {e}"))
         })?;
         let skill_path = tmp_dir.path().join("SKILL.md");
-        std::fs::write(&skill_path, &skill.content).map_err(|e| {
-            HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}"))
-        })?;
+        std::fs::write(&skill_path, &skill.content)
+            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}")))?;
 
         // 2. Build the full prompt with skill context
         let full_prompt = self.build_prompt(skill, prompt);

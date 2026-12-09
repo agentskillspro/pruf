@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use pruf_core::{Skill, TraceResult};
 
-use crate::error::Result;
 use crate::HarnessType;
+use crate::error::Result;
 
 /// Result of executing a skill on a harness
 #[derive(Debug, Clone)]

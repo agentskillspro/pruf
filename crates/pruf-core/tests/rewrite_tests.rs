@@ -1,7 +1,7 @@
 //! Integration tests for the rewrite suggestion engine (`pruf_core::rewrite`).
 
-use pruf_core::types::{Skill, SkillMetadata};
 use pruf_core::suggest_rewrite;
+use pruf_core::types::{Skill, SkillMetadata};
 
 /// Helper: build a [`Skill`] with the given description, triggers, and optional content.
 fn make_skill(description: &str, triggers: &[&str], content: Option<&str>) -> Skill {
@@ -157,7 +157,9 @@ fn original_description_is_preserved_in_suggestion() {
 
     // The suggested description should still contain the original text.
     assert!(
-        result.suggested_description.contains("Deploy containers to production clusters"),
+        result
+            .suggested_description
+            .contains("Deploy containers to production clusters"),
         "suggested description should preserve the original text, got: {}",
         result.suggested_description
     );

@@ -1,7 +1,7 @@
 //! Check/lint command
 
 use anyhow::Result;
-use pruf_core::{lint_skill, parse_skill, LintConfig};
+use pruf_core::{LintConfig, lint_skill, parse_skill};
 use std::path::{Path, PathBuf};
 
 pub async fn run(path: PathBuf, format: String, max_tokens: Option<usize>) -> Result<()> {
@@ -69,7 +69,10 @@ fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
 
         if entry_path.is_dir() {
             // Skip hidden directories and common non-skill directories
-            let name = entry_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let name = entry_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
             if !name.starts_with('.') && name != "node_modules" && name != "target" {
                 files.extend(walkdir(&entry_path)?);
             }
@@ -102,6 +105,9 @@ fn print_result(path: &Path, name: &str, result: &pruf_core::LintResult) {
     }
 
     for warning in &result.warnings {
-        println!("  \x1b[33mWARN\x1b[0m  [{}]: {}", warning.code, warning.message);
+        println!(
+            "  \x1b[33mWARN\x1b[0m  [{}]: {}",
+            warning.code, warning.message
+        );
     }
 }

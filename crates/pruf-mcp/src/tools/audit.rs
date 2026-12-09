@@ -1,6 +1,6 @@
 //! skill/audit tool implementation
 
-use pruf_core::{lint_skill, parse_skill, LintConfig};
+use pruf_core::{LintConfig, lint_skill, parse_skill};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -17,12 +17,11 @@ fn default_include_runtime() -> bool {
 pub async fn handle(
     arguments: serde_json::Value,
 ) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: AuditParams = serde_json::from_value(arguments).map_err(|e| {
-        super::super::server::McpError {
+    let params: AuditParams =
+        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
             code: -32602,
             message: format!("Invalid arguments: {}", e),
-        }
-    })?;
+        })?;
 
     let content = std::fs::read_to_string(&params.skill_path).map_err(|e| {
         super::super::server::McpError {
@@ -58,18 +57,18 @@ pub async fn handle(
         // TODO: Implement runtime smoke tests
         if let Some(content) = response.get_mut("content")
             && let Some(arr) = content.as_array_mut()
-                && let Some(first) = arr.first_mut()
-                    && let Some(text) = first.get_mut("text") {
-                        let mut obj: serde_json::Value =
-                            serde_json::from_str(text.as_str().unwrap()).unwrap();
-                        obj["runtime_analysis"] = serde_json::json!({
-                            "smoke_test_passed": true,
-                            "trigger_reliability": null,
-                            "sample_outputs": [],
-                            "note": "Runtime analysis will be implemented in Phase 2"
-                        });
-                        *text = serde_json::Value::String(serde_json::to_string_pretty(&obj).unwrap());
-                    }
+            && let Some(first) = arr.first_mut()
+            && let Some(text) = first.get_mut("text")
+        {
+            let mut obj: serde_json::Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+            obj["runtime_analysis"] = serde_json::json!({
+                "smoke_test_passed": true,
+                "trigger_reliability": null,
+                "sample_outputs": [],
+                "note": "Runtime analysis will be implemented in Phase 2"
+            });
+            *text = serde_json::Value::String(serde_json::to_string_pretty(&obj).unwrap());
+        }
     }
 
     Ok(response)

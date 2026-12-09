@@ -8,7 +8,7 @@
 //! a skills directory) is intentionally omitted.
 
 use pruf_core::{
-    count_tokens, lint_skill, parse_skill, skill_overlap, suggest_rewrite, LintConfig,
+    LintConfig, count_tokens, lint_skill, parse_skill, skill_overlap, suggest_rewrite,
 };
 use wasm_bindgen::prelude::*;
 

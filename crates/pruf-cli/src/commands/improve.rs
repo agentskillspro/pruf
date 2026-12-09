@@ -19,7 +19,10 @@ fn generate_default_prompts(skill: &pruf_core::Skill) -> Vec<String> {
     if let Some(ref desc) = skill.description {
         prompts.push(desc.clone());
         // Create a question-style variant.
-        prompts.push(format!("how do I {}?", desc.to_lowercase().trim_end_matches('.')));
+        prompts.push(format!(
+            "how do I {}?",
+            desc.to_lowercase().trim_end_matches('.')
+        ));
     }
 
     // Use the skill name.
@@ -112,11 +115,7 @@ fn apply_suggestion(original_content: &str, suggestion: &RewriteSuggestion) -> S
                 }
 
                 let new_frontmatter = new_fm_lines.join("\n");
-                result = format!(
-                    "---\n{}{}",
-                    new_frontmatter,
-                    &result[3 + end_pos..]
-                );
+                result = format!("---\n{}{}", new_frontmatter, &result[3 + end_pos..]);
             } else {
                 // No triggers section; add one.
                 let trigger_yaml: String = suggestion
@@ -168,7 +167,9 @@ pub async fn run(
     };
 
     if prompts.is_empty() {
-        anyhow::bail!("No test prompts available. Provide a --prompts file or add triggers/description to the skill.");
+        anyhow::bail!(
+            "No test prompts available. Provide a --prompts file or add triggers/description to the skill."
+        );
     }
 
     if !json {

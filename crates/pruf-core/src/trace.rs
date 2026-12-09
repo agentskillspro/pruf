@@ -122,7 +122,11 @@ mod tests {
     fn test_trace_builder() {
         let mut builder = TraceBuilder::new();
 
-        builder.add_decision("parse_skill", DecisionOutcome::Pass, "Skill parsed successfully");
+        builder.add_decision(
+            "parse_skill",
+            DecisionOutcome::Pass,
+            "Skill parsed successfully",
+        );
         builder.add_decision(
             "match_trigger",
             DecisionOutcome::Pass,
@@ -175,8 +179,16 @@ mod tests {
         assert_eq!(trace.trigger_reason, Some("Validation failed".to_string()));
         assert_eq!(trace.decision_trace.len(), 3);
 
-        let outcomes: Vec<DecisionOutcome> = trace.decision_trace.iter().map(|d| d.outcome).collect();
-        assert_eq!(outcomes, vec![DecisionOutcome::Pass, DecisionOutcome::Fail, DecisionOutcome::Skip]);
+        let outcomes: Vec<DecisionOutcome> =
+            trace.decision_trace.iter().map(|d| d.outcome).collect();
+        assert_eq!(
+            outcomes,
+            vec![
+                DecisionOutcome::Pass,
+                DecisionOutcome::Fail,
+                DecisionOutcome::Skip
+            ]
+        );
     }
 
     #[test]
@@ -186,7 +198,11 @@ mod tests {
 
         // Latency should be a non-negative value (elapsed time)
         // Since build() happens right after new(), it should be very small
-        assert!(trace.latency_ms < 1000, "Latency should be small, got {}ms", trace.latency_ms);
+        assert!(
+            trace.latency_ms < 1000,
+            "Latency should be small, got {}ms",
+            trace.latency_ms
+        );
     }
 
     #[test]
@@ -251,7 +267,13 @@ mod tests {
         assert_eq!(trace.decision_trace.len(), 1);
         let node = &trace.decision_trace[0];
         assert_eq!(node.step, "scoring");
-        assert_eq!(node.metadata.get("score").unwrap(), &serde_json::json!(0.95));
-        assert_eq!(node.metadata.get("model").unwrap(), &serde_json::json!("gpt-4"));
+        assert_eq!(
+            node.metadata.get("score").unwrap(),
+            &serde_json::json!(0.95)
+        );
+        assert_eq!(
+            node.metadata.get("model").unwrap(),
+            &serde_json::json!("gpt-4")
+        );
     }
 }

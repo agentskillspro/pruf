@@ -5,8 +5,7 @@ use crate::error::{PrufError, Result};
 /// Count tokens in text using tiktoken (cl100k_base encoding)
 pub fn count_tokens(text: &str) -> Result<usize> {
     // Use tiktoken with cl100k_base (GPT-4 encoding)
-    let bpe = tiktoken_rs::cl100k_base()
-        .map_err(|e| PrufError::TokenCount(e.to_string()))?;
+    let bpe = tiktoken_rs::cl100k_base().map_err(|e| PrufError::TokenCount(e.to_string()))?;
 
     Ok(bpe.encode_with_special_tokens(text).len())
 }
@@ -47,7 +46,11 @@ mod tests {
     fn test_count_tokens_single_word() {
         let count = count_tokens("hello").unwrap();
         assert!(count > 0);
-        assert!(count <= 3, "Single word should be a small number of tokens, got {}", count);
+        assert!(
+            count <= 3,
+            "Single word should be a small number of tokens, got {}",
+            count
+        );
     }
 
     #[test]
@@ -61,7 +64,11 @@ mod tests {
         // Long text should have roughly 10x the tokens of short text
         assert!(long_count > short_count);
         let ratio = long_count as f64 / short_count as f64;
-        assert!(ratio > 8.0 && ratio < 12.0, "Expected ratio ~10, got {:.1}", ratio);
+        assert!(
+            ratio > 8.0 && ratio < 12.0,
+            "Expected ratio ~10, got {:.1}",
+            ratio
+        );
     }
 
     #[test]
@@ -78,15 +85,14 @@ mod tests {
         let estimate = estimate_tokens(text);
 
         // The estimate (len/4) should be within 3x of the actual count
-        assert!(
-            estimate > 0 && count > 0,
-            "Both should be positive"
-        );
+        assert!(estimate > 0 && count > 0, "Both should be positive");
         let ratio = estimate as f64 / count as f64;
         assert!(
             ratio > 0.3 && ratio < 3.0,
             "Estimate ({}) should be roughly in the same order as count ({}), ratio={:.2}",
-            estimate, count, ratio
+            estimate,
+            count,
+            ratio
         );
     }
 
@@ -94,7 +100,11 @@ mod tests {
     fn test_count_tokens_whitespace_only() {
         let count = count_tokens("   \n\t\n  ").unwrap();
         // Whitespace may produce some tokens, but should be small
-        assert!(count < 10, "Whitespace-only should produce very few tokens, got {}", count);
+        assert!(
+            count < 10,
+            "Whitespace-only should produce very few tokens, got {}",
+            count
+        );
     }
 
     #[test]

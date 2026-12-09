@@ -5,7 +5,13 @@ use pruf_core::DecisionOutcome;
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::PathBuf;
 
-pub async fn run(skill_path: PathBuf, prompt: String, agent: String, model: Option<String>, json: bool) -> Result<()> {
+pub async fn run(
+    skill_path: PathBuf,
+    prompt: String,
+    agent: String,
+    model: Option<String>,
+    json: bool,
+) -> Result<()> {
     // 1. Read and parse the SKILL.md file
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
@@ -72,7 +78,11 @@ fn print_trace(skill_name: &str, prompt: &str, trace: &pruf_core::TraceResult) {
 
     for (i, node) in nodes.iter().enumerate() {
         let is_last = i == last_idx;
-        let connector = if is_last { "\u{2514}\u{2500}" } else { "\u{251C}\u{2500}" };
+        let connector = if is_last {
+            "\u{2514}\u{2500}"
+        } else {
+            "\u{251C}\u{2500}"
+        };
 
         let (status_label, color_code) = match node.outcome {
             DecisionOutcome::Pass => ("PASS", "\x1b[32m"),
@@ -87,10 +97,7 @@ fn print_trace(skill_name: &str, prompt: &str, trace: &pruf_core::TraceResult) {
     }
 
     println!();
-    println!(
-        "Triggered: {}",
-        if trace.triggered { "yes" } else { "no" }
-    );
+    println!("Triggered: {}", if trace.triggered { "yes" } else { "no" });
     println!("Latency: {:.1}s", trace.latency_ms as f64 / 1000.0);
     println!("Tokens: {}", trace.tokens_consumed);
 
@@ -113,18 +120,11 @@ fn print_trace(skill_name: &str, prompt: &str, trace: &pruf_core::TraceResult) {
     }
 }
 
-fn print_basic_result(
-    skill_name: &str,
-    prompt: &str,
-    result: &pruf_harness::ExecutionResult,
-) {
+fn print_basic_result(skill_name: &str, prompt: &str, result: &pruf_harness::ExecutionResult) {
     println!("\nTrace: {} + \"{}\"", skill_name, prompt);
     println!("(No detailed trace available from harness)");
     println!();
-    println!(
-        "Triggered: {}",
-        if result.triggered { "yes" } else { "no" }
-    );
+    println!("Triggered: {}", if result.triggered { "yes" } else { "no" });
     println!("Latency: {:.1}s", result.latency_ms as f64 / 1000.0);
     println!("Tokens: {}", result.tokens_used);
 

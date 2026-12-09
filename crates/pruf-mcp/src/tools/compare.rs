@@ -1,7 +1,7 @@
 //! skill/compare tool implementation
 
-use pruf_core::{lint_skill, parse_skill, CompareMetrics, LintConfig, Recommendation, SkillResult};
-use pruf_harness::{create_harness, HarnessConfig, HarnessType};
+use pruf_core::{CompareMetrics, LintConfig, Recommendation, SkillResult, lint_skill, parse_skill};
+use pruf_harness::{HarnessConfig, HarnessType, create_harness};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -14,12 +14,11 @@ struct CompareParams {
 pub async fn handle(
     arguments: serde_json::Value,
 ) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: CompareParams = serde_json::from_value(arguments).map_err(|e| {
-        super::super::server::McpError {
+    let params: CompareParams =
+        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
             code: -32602,
             message: format!("Invalid arguments: {}", e),
-        }
-    })?;
+        })?;
 
     // Read and parse both skill files
     let content_v1 = std::fs::read_to_string(&params.skill_v1_path).map_err(|e| {

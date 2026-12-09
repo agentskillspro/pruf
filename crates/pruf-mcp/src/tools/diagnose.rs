@@ -1,6 +1,6 @@
 //! skill/diagnose tool implementation
 
-use pruf_core::{parse_skill, semantic_overlap, FailureMode};
+use pruf_core::{FailureMode, parse_skill, semantic_overlap};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -15,12 +15,11 @@ const TOKEN_BUDGET: usize = 10_000;
 pub async fn handle(
     arguments: serde_json::Value,
 ) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: DiagnoseParams = serde_json::from_value(arguments).map_err(|e| {
-        super::super::server::McpError {
+    let params: DiagnoseParams =
+        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
             code: -32602,
             message: format!("Invalid arguments: {}", e),
-        }
-    })?;
+        })?;
 
     // Read the skill file
     let content = std::fs::read_to_string(&params.skill_path).map_err(|e| {
@@ -126,10 +125,10 @@ fn build_suggested_rewrite(description: &str, prompt: &str) -> String {
     use std::collections::HashSet;
 
     let stop_words: HashSet<&str> = [
-        "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this",
-        "that", "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have",
-        "has", "had", "do", "does", "did", "will", "would", "could", "should", "can", "may",
-        "might", "shall", "i", "my", "me", "we", "our", "you", "your",
+        "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this", "that",
+        "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have", "has", "had",
+        "do", "does", "did", "will", "would", "could", "should", "can", "may", "might", "shall",
+        "i", "my", "me", "we", "our", "you", "your",
     ]
     .iter()
     .copied()
@@ -162,10 +161,7 @@ fn build_suggested_rewrite(description: &str, prompt: &str) -> String {
         if unique_terms.is_empty() {
             return "Add a description that captures the skill's purpose.".to_string();
         }
-        return format!(
-            "Add a description covering: {}",
-            unique_terms.join(", ")
-        );
+        return format!("Add a description covering: {}", unique_terms.join(", "));
     }
 
     if unique_terms.is_empty() {

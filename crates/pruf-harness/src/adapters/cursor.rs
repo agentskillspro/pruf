@@ -9,10 +9,10 @@ use async_trait::async_trait;
 use pruf_core::Skill;
 use std::time::Instant;
 
+use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
 use crate::traits::{ExecutionResult, Harness};
-use crate::HarnessType;
 
 /// Cursor harness adapter
 pub struct CursorHarness {
@@ -76,9 +76,8 @@ impl Harness for CursorHarness {
             HarnessError::ExecutionFailed(format!("Failed to create temp directory: {e}"))
         })?;
         let skill_path = tmp_dir.path().join("SKILL.md");
-        std::fs::write(&skill_path, &skill.content).map_err(|e| {
-            HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}"))
-        })?;
+        std::fs::write(&skill_path, &skill.content)
+            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}")))?;
 
         // 2. Build the full prompt with skill context
         let full_prompt = self.build_prompt(skill, prompt);
@@ -121,9 +120,7 @@ impl Harness for CursorHarness {
         let output = tokio::time::timeout(self.config.timeout, cmd.output())
             .await
             .map_err(|_| HarnessError::Timeout(self.config.timeout.as_millis() as u64))?
-            .map_err(|e| {
-                HarnessError::ExecutionFailed(format!("Failed to execute cursor: {e}"))
-            })?;
+            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to execute cursor: {e}")))?;
         let latency_ms = start.elapsed().as_millis() as u64;
 
         // 5. Process the results

@@ -56,10 +56,30 @@ pub async fn generate_corpus(
 
     // Category definitions: (category, system_prompt, user_prompt_suffix, count, expected_trigger)
     let categories: Vec<(PromptCategory, &str, usize, bool)> = vec![
-        (PromptCategory::Explicit, EXPLICIT_SYSTEM_PROMPT, config.explicit_count, true),
-        (PromptCategory::Implicit, IMPLICIT_SYSTEM_PROMPT, config.implicit_count, true),
-        (PromptCategory::Negative, NEGATIVE_SYSTEM_PROMPT, config.negative_count, false),
-        (PromptCategory::EdgeCase, EDGE_CASE_SYSTEM_PROMPT, config.edge_case_count, false),
+        (
+            PromptCategory::Explicit,
+            EXPLICIT_SYSTEM_PROMPT,
+            config.explicit_count,
+            true,
+        ),
+        (
+            PromptCategory::Implicit,
+            IMPLICIT_SYSTEM_PROMPT,
+            config.implicit_count,
+            true,
+        ),
+        (
+            PromptCategory::Negative,
+            NEGATIVE_SYSTEM_PROMPT,
+            config.negative_count,
+            false,
+        ),
+        (
+            PromptCategory::EdgeCase,
+            EDGE_CASE_SYSTEM_PROMPT,
+            config.edge_case_count,
+            false,
+        ),
     ];
 
     let mut llm_available = true;
@@ -136,7 +156,10 @@ fn build_skill_context(skill: &Skill) -> String {
     }
 
     if !skill.metadata.triggers.is_empty() {
-        ctx.push_str(&format!("Triggers: {}\n", skill.metadata.triggers.join(", ")));
+        ctx.push_str(&format!(
+            "Triggers: {}\n",
+            skill.metadata.triggers.join(", ")
+        ));
     }
 
     if !skill.metadata.tags.is_empty() {
@@ -185,12 +208,8 @@ async fn generate_category_prompts(
 
         match call_ollama(client, config, model, system_prompt, &user_prompt).await {
             Ok(response_text) => {
-                let parsed = parse_prompts_from_response(
-                    &response_text,
-                    category,
-                    expected_trigger,
-                    model,
-                );
+                let parsed =
+                    parse_prompts_from_response(&response_text, category, expected_trigger, model);
                 info!(
                     "Model '{}' generated {} prompts for {:?}",
                     model,
@@ -224,7 +243,10 @@ async fn call_ollama(
     system_prompt: &str,
     user_prompt: &str,
 ) -> Result<String> {
-    let url = format!("{}/api/generate", config.ollama_endpoint.trim_end_matches('/'));
+    let url = format!(
+        "{}/api/generate",
+        config.ollama_endpoint.trim_end_matches('/')
+    );
 
     let request = OllamaRequest {
         model,
@@ -236,21 +258,13 @@ async fn call_ollama(
         }),
     };
 
-    let response = client
-        .post(&url)
-        .json(&request)
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_connect() || e.is_timeout() {
-                CorpusError::ModelUnavailable(format!(
-                    "Ollama endpoint unreachable at {}: {}",
-                    url, e
-                ))
-            } else {
-                CorpusError::Http(e)
-            }
-        })?;
+    let response = client.post(&url).json(&request).send().await.map_err(|e| {
+        if e.is_connect() || e.is_timeout() {
+            CorpusError::ModelUnavailable(format!("Ollama endpoint unreachable at {}: {}", url, e))
+        } else {
+            CorpusError::Http(e)
+        }
+    })?;
 
     if !response.status().is_success() {
         let status = response.status();
@@ -393,13 +407,12 @@ fn generate_placeholder_prompts(
 ///
 /// These prompts use overlapping keywords from both skill descriptions to create
 /// inputs that could reasonably trigger either skill.
-pub fn generate_boundary_prompts(
-    target: &Skill,
-    competitor: &Skill,
-    count: usize,
-) -> Vec<Prompt> {
+pub fn generate_boundary_prompts(target: &Skill, competitor: &Skill, count: usize) -> Vec<Prompt> {
     let target_desc = target.description.as_deref().unwrap_or(&target.name);
-    let competitor_desc = competitor.description.as_deref().unwrap_or(&competitor.name);
+    let competitor_desc = competitor
+        .description
+        .as_deref()
+        .unwrap_or(&competitor.name);
 
     // Tokenize both descriptions to find overlapping keywords
     let target_words = extract_keywords(target_desc);
@@ -410,19 +423,31 @@ pub fn generate_boundary_prompts(
         .metadata
         .triggers
         .iter()
-        .flat_map(|t| t.to_lowercase().split_whitespace().map(String::from).collect::<Vec<_>>())
+        .flat_map(|t| {
+            t.to_lowercase()
+                .split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
         .collect();
     let competitor_trigger_words: std::collections::HashSet<String> = competitor
         .metadata
         .triggers
         .iter()
-        .flat_map(|t| t.to_lowercase().split_whitespace().map(String::from).collect::<Vec<_>>())
+        .flat_map(|t| {
+            t.to_lowercase()
+                .split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
         .collect();
 
     let all_target: std::collections::HashSet<String> =
         target_words.union(&target_trigger_words).cloned().collect();
-    let all_competitor: std::collections::HashSet<String> =
-        competitor_words.union(&competitor_trigger_words).cloned().collect();
+    let all_competitor: std::collections::HashSet<String> = competitor_words
+        .union(&competitor_trigger_words)
+        .cloned()
+        .collect();
 
     // Find overlapping keywords
     let overlap: Vec<&String> = all_target.intersection(&all_competitor).collect();
@@ -437,7 +462,13 @@ pub fn generate_boundary_prompts(
     }));
 
     // Generate prompts by combining keywords from both skills
-    let templates = build_boundary_templates(&overlap, &target_unique, &competitor_unique, &target.name, &competitor.name);
+    let templates = build_boundary_templates(
+        &overlap,
+        &target_unique,
+        &competitor_unique,
+        &target.name,
+        &competitor.name,
+    );
 
     templates
         .into_iter()
@@ -455,10 +486,9 @@ pub fn generate_boundary_prompts(
 /// Extract meaningful keywords from text (lowercase, no stop words).
 fn extract_keywords(text: &str) -> std::collections::HashSet<String> {
     const STOP_WORDS: &[&str] = &[
-        "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this",
-        "that", "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have",
-        "has", "had", "do", "does", "did", "will", "would", "could", "should", "can", "may",
-        "might", "shall",
+        "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this", "that",
+        "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have", "has", "had",
+        "do", "does", "did", "will", "would", "could", "should", "can", "may", "might", "shall",
     ];
 
     let stop: std::collections::HashSet<&str> = STOP_WORDS.iter().copied().collect();

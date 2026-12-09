@@ -1,7 +1,7 @@
 //! CI command
 
 use anyhow::{Context, Result};
-use pruf_core::{lint_skill, parse_skill, LintConfig};
+use pruf_core::{LintConfig, lint_skill, parse_skill};
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::PathBuf;
 
@@ -61,11 +61,7 @@ pub async fn run(
                 );
             }
             for error in &result.errors {
-                println!(
-                    "::error file={}::{}",
-                    skill_path.display(),
-                    error.message
-                );
+                println!("::error file={}::{}", skill_path.display(), error.message);
             }
             for warning in &result.warnings {
                 println!(
@@ -83,10 +79,7 @@ pub async fn run(
 
             println!(
                 "{} {} (score: {}, tokens: {})",
-                status,
-                skill.name,
-                result.quality_score,
-                result.token_count
+                status, skill.name, result.quality_score, result.token_count
             );
 
             for error in &result.errors {
@@ -216,7 +209,10 @@ fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
         let entry_path = entry.path();
 
         if entry_path.is_dir() {
-            let name = entry_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let name = entry_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
             if !name.starts_with('.') && name != "node_modules" && name != "target" {
                 files.extend(walkdir(&entry_path)?);
             }
@@ -230,9 +226,8 @@ fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
 
 /// Run CI in the cloud via pruf.dev API.
 async fn run_cloud(path: &PathBuf) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first to use cloud CI.",
-    )?;
+    let creds = auth::load_credentials()
+        .context("Not logged in. Run `pruf login` first to use cloud CI.")?;
 
     let skills = find_skills(path)?;
     if skills.is_empty() {
@@ -240,10 +235,7 @@ async fn run_cloud(path: &PathBuf) -> Result<()> {
         return Ok(());
     }
 
-    let skill_paths: Vec<String> = skills
-        .iter()
-        .map(|p| p.display().to_string())
-        .collect();
+    let skill_paths: Vec<String> = skills.iter().map(|p| p.display().to_string()).collect();
 
     println!("Triggering cloud CI for {} skill(s)...", skill_paths.len());
 

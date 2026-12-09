@@ -5,9 +5,7 @@ use anyhow::{Context, Result};
 use crate::auth;
 
 pub async fn run(skill: String, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     let client = reqwest::Client::new();
     let url = format!("{}/api/skills/{}/results", creds.endpoint, skill);
@@ -95,9 +93,7 @@ pub async fn run(skill: String, json: bool) -> Result<()> {
             print!(" {:<hw$}", harness, hw = harness_width);
             let scores = matrix.get(*harness).and_then(|v| v.as_object());
             for model in &models {
-                let val = scores
-                    .and_then(|s| s.get(model))
-                    .and_then(|v| v.as_f64());
+                let val = scores.and_then(|s| s.get(model)).and_then(|v| v.as_f64());
                 match val {
                     Some(score) => print!(" \u{2502} {:>cw$.1}", score, cw = col_width),
                     None => print!(" \u{2502} {:>cw$}", "-", cw = col_width),
@@ -116,14 +112,8 @@ pub async fn run(skill: String, json: bool) -> Result<()> {
         println!();
 
         for entry in results {
-            let harness = entry
-                .get("harness")
-                .and_then(|v| v.as_str())
-                .unwrap_or("?");
-            let model = entry
-                .get("model")
-                .and_then(|v| v.as_str())
-                .unwrap_or("?");
+            let harness = entry.get("harness").and_then(|v| v.as_str()).unwrap_or("?");
+            let model = entry.get("model").and_then(|v| v.as_str()).unwrap_or("?");
             let score = entry.get("score").and_then(|v| v.as_f64());
 
             match score {

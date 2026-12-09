@@ -246,9 +246,10 @@ fn calculate_quality_score(skill: &Skill, errors: &[LintError], warnings: &[Lint
 
     // Bonus for moderate description length
     if let Some(desc) = &skill.description
-        && (50..=200).contains(&desc.len()) {
-            score += 5;
-        }
+        && (50..=200).contains(&desc.len())
+    {
+        score += 5;
+    }
 
     score.clamp(0, 100) as u8
 }
@@ -288,7 +289,15 @@ This is a valid skill with a reasonable description."#;
         assert!(result.errors.iter().any(|e| e.code == "E002"));
     }
 
-    fn make_skill(name: &str, description: Option<&str>, author: Option<&str>, version: Option<&str>, triggers: Vec<&str>, content: &str, token_count: usize) -> Skill {
+    fn make_skill(
+        name: &str,
+        description: Option<&str>,
+        author: Option<&str>,
+        version: Option<&str>,
+        triggers: Vec<&str>,
+        content: &str,
+        token_count: usize,
+    ) -> Skill {
         use crate::types::SkillMetadata;
         Skill {
             name: name.to_string(),
@@ -306,7 +315,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_empty_content() {
-        let skill = make_skill("Test", Some("A valid description for this skill"), None, None, vec![], "", 0);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for this skill"),
+            None,
+            None,
+            vec![],
+            "",
+            0,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
         // Empty content itself doesn't produce an error, but token_count=0 is fine
@@ -316,7 +333,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_token_count_exceeding_limit() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), None, None, vec![], "content", 15000);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            None,
+            None,
+            vec![],
+            "content",
+            15000,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 
@@ -327,7 +352,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_missing_author_warning() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), None, None, vec![], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            None,
+            None,
+            vec![],
+            "content",
+            100,
+        );
         let mut config = LintConfig::default();
         config.warn_missing_author = true;
         let result = lint_skill(&skill, &config);
@@ -337,7 +370,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_missing_version_warning() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            "content",
+            100,
+        );
         let mut config = LintConfig::default();
         config.warn_missing_version = true;
         let result = lint_skill(&skill, &config);
@@ -347,7 +388,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_no_version_warning_when_disabled() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            "content",
+            100,
+        );
         let mut config = LintConfig::default();
         config.warn_missing_version = false;
         let result = lint_skill(&skill, &config);
@@ -357,7 +406,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_missing_triggers_error_when_required() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), None, None, vec![], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            None,
+            None,
+            vec![],
+            "content",
+            100,
+        );
         let mut config = LintConfig::default();
         config.require_triggers = true;
         let result = lint_skill(&skill, &config);
@@ -368,7 +425,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_triggers_present_no_error() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), None, None, vec!["build", "test"], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            None,
+            None,
+            vec!["build", "test"],
+            "content",
+            100,
+        );
         let mut config = LintConfig::default();
         config.require_triggers = true;
         let result = lint_skill(&skill, &config);
@@ -388,7 +453,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_todo_in_content_warning() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], "Some content with TODO items", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            "Some content with TODO items",
+            100,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 
@@ -397,7 +470,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_fixme_in_content_warning() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], "Some content with FIXME items", 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            "Some content with FIXME items",
+            100,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 
@@ -407,7 +488,15 @@ This is a valid skill with a reasonable description."#;
     #[test]
     fn test_lint_long_line_warning() {
         let long_line = "x".repeat(250);
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], &long_line, 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            &long_line,
+            100,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 
@@ -417,7 +506,15 @@ This is a valid skill with a reasonable description."#;
     #[test]
     fn test_lint_empty_section_warning() {
         let content = "# Heading One\n## Heading Two";
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], content, 100);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            content,
+            100,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 
@@ -428,7 +525,9 @@ This is a valid skill with a reasonable description."#;
     fn test_lint_quality_score_valid_skill() {
         let skill = make_skill(
             "Good Skill",
-            Some("A well-written description that is of moderate length for bonus points in scoring"),
+            Some(
+                "A well-written description that is of moderate length for bonus points in scoring",
+            ),
             Some("Author Name"),
             Some("1.0.0"),
             vec!["build", "test"],
@@ -441,7 +540,11 @@ This is a valid skill with a reasonable description."#;
         assert!(result.valid);
         assert!(result.quality_score > 0);
         // With author (+5), triggers (+5), moderate description (+5), no errors/warnings => high score
-        assert!(result.quality_score >= 100, "Expected >= 100, got {}", result.quality_score);
+        assert!(
+            result.quality_score >= 100,
+            "Expected >= 100, got {}",
+            result.quality_score
+        );
     }
 
     #[test]
@@ -456,7 +559,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_custom_max_tokens() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), None, None, vec![], "content", 500);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            None,
+            None,
+            vec![],
+            "content",
+            500,
+        );
         let mut config = LintConfig::default();
         config.max_tokens = 100;
         let result = lint_skill(&skill, &config);
@@ -467,7 +578,15 @@ This is a valid skill with a reasonable description."#;
 
     #[test]
     fn test_lint_custom_high_max_tokens() {
-        let skill = make_skill("Test", Some("A valid description for the skill"), Some("Author"), None, vec![], "content", 50000);
+        let skill = make_skill(
+            "Test",
+            Some("A valid description for the skill"),
+            Some("Author"),
+            None,
+            vec![],
+            "content",
+            50000,
+        );
         let mut config = LintConfig::default();
         config.max_tokens = 100000;
         let result = lint_skill(&skill, &config);
@@ -478,7 +597,15 @@ This is a valid skill with a reasonable description."#;
     #[test]
     fn test_lint_long_description_warning() {
         let long_desc = "a".repeat(600);
-        let skill = make_skill("Test", Some(&long_desc), Some("Author"), None, vec![], "content", 100);
+        let skill = make_skill(
+            "Test",
+            Some(&long_desc),
+            Some("Author"),
+            None,
+            vec![],
+            "content",
+            100,
+        );
         let config = LintConfig::default();
         let result = lint_skill(&skill, &config);
 

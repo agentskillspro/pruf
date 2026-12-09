@@ -4,10 +4,10 @@ use async_trait::async_trait;
 use pruf_core::Skill;
 use std::time::Instant;
 
+use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
 use crate::traits::{ExecutionResult, Harness};
-use crate::HarnessType;
 use pruf_core::trace::TraceBuilder;
 use pruf_core::types::DecisionOutcome;
 
@@ -131,37 +131,33 @@ impl Harness for ClaudeCodeHarness {
         // 6. Parse the response
         //    Claude --print --output-format json returns a JSON object with a "result" field.
         //    We attempt to parse it; if that fails, fall back to raw stdout.
-        let (response_text, tokens_used) = if let Ok(json) =
-            serde_json::from_str::<serde_json::Value>(&stdout)
-        {
-            let text = json
-                .get("result")
-                .and_then(|v| v.as_str())
-                .unwrap_or_else(|| {
-                    json.get("content")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(&stdout)
-                })
-                .to_string();
+        let (response_text, tokens_used) =
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&stdout) {
+                let text = json
+                    .get("result")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_else(|| {
+                        json.get("content")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&stdout)
+                    })
+                    .to_string();
 
-            let tokens = json
-                .get("usage")
-                .map(|u| {
-                    let input = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let output = u
-                        .get("output_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
-                    input + output
-                })
-                .unwrap_or(0) as usize;
+                let tokens = json
+                    .get("usage")
+                    .map(|u| {
+                        let input = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let output = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                        input + output
+                    })
+                    .unwrap_or(0) as usize;
 
-            (text, tokens)
-        } else {
-            // Fallback: use raw stdout, estimate tokens (~4 chars per token)
-            let estimated = stdout.len() / 4;
-            (stdout.clone(), estimated)
-        };
+                (text, tokens)
+            } else {
+                // Fallback: use raw stdout, estimate tokens (~4 chars per token)
+                let estimated = stdout.len() / 4;
+                (stdout.clone(), estimated)
+            };
 
         // 7. Determine if the skill was triggered
         //    Heuristic: the skill triggered if the process succeeded and produced non-empty output.
@@ -279,15 +275,9 @@ impl Harness for ClaudeCodeHarness {
 
         // Set triggered/not-triggered on the trace
         if result.triggered {
-            trace.set_triggered(format!(
-                "Skill '{}' triggered successfully",
-                skill.name
-            ));
+            trace.set_triggered(format!("Skill '{}' triggered successfully", skill.name));
         } else {
-            trace.set_not_triggered(format!(
-                "Skill '{}' did not trigger",
-                skill.name
-            ));
+            trace.set_not_triggered(format!("Skill '{}' did not trigger", skill.name));
         }
 
         trace.set_output(&result.output);

@@ -25,11 +25,7 @@ fn git_remote_url(path: &std::path::Path) -> Option<String> {
         .ok()?;
     if output.status.success() {
         let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if url.is_empty() {
-            None
-        } else {
-            Some(url)
-        }
+        if url.is_empty() { None } else { Some(url) }
     } else {
         None
     }
@@ -43,10 +39,11 @@ fn parse_skill_md(content: &str) -> (String, String) {
     for line in content.lines() {
         let trimmed = line.trim();
         if name.is_empty()
-            && let Some(h1) = trimmed.strip_prefix("# ") {
-                name = h1.trim().to_string();
-                continue;
-            }
+            && let Some(h1) = trimmed.strip_prefix("# ")
+        {
+            name = h1.trim().to_string();
+            continue;
+        }
         if !name.is_empty() && description.is_empty() && !trimmed.is_empty() {
             description = trimmed.to_string();
         }
@@ -62,9 +59,7 @@ fn parse_skill_md(content: &str) -> (String, String) {
 }
 
 pub async fn run(path: PathBuf, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     // Resolve the SKILL.md file
     let skill_path = if path.is_dir() {

@@ -1,7 +1,7 @@
 //! skill/trace tool implementation
 
 use pruf_core::parse_skill;
-use pruf_harness::{create_harness, HarnessConfig, HarnessType};
+use pruf_harness::{HarnessConfig, HarnessType, create_harness};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -19,12 +19,11 @@ fn default_agent() -> String {
 pub async fn handle(
     arguments: serde_json::Value,
 ) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: TraceParams = serde_json::from_value(arguments).map_err(|e| {
-        super::super::server::McpError {
+    let params: TraceParams =
+        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
             code: -32602,
             message: format!("Invalid arguments: {}", e),
-        }
-    })?;
+        })?;
 
     // Read and parse the SKILL.md file
     let content = std::fs::read_to_string(&params.skill_path).map_err(|e| {

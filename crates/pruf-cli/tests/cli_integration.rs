@@ -115,11 +115,18 @@ fn check_json_output_is_valid_json() {
         .output()
         .expect("failed to execute");
 
-    assert!(output.status.success(), "check --json should succeed for valid skill");
+    assert!(
+        output.status.success(),
+        "check --json should succeed for valid skill"
+    );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(stdout.trim());
-    assert!(parsed.is_ok(), "output should be valid JSON, got: {}", stdout);
+    assert!(
+        parsed.is_ok(),
+        "output should be valid JSON, got: {}",
+        stdout
+    );
 }
 
 #[test]
@@ -186,7 +193,11 @@ fn trace_json_output_is_valid_json() {
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(stdout.trim());
-    assert!(parsed.is_ok(), "trace --json output should be valid JSON, got: {}", stdout);
+    assert!(
+        parsed.is_ok(),
+        "trace --json output should be valid JSON, got: {}",
+        stdout
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -239,12 +250,7 @@ fn ci_high_threshold_fails_for_weak_skill() {
 
     Command::cargo_bin("pruf")
         .expect("binary not found")
-        .args([
-            "ci",
-            "--threshold",
-            "70",
-            dir.path().to_str().unwrap(),
-        ])
+        .args(["ci", "--threshold", "70", dir.path().to_str().unwrap()])
         .assert()
         .failure();
 }

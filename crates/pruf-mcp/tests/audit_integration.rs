@@ -30,8 +30,19 @@ async fn test_audit_valid_skill() {
 
     // Valid skill should pass
     assert!(analysis["static_analysis"]["valid"].as_bool().unwrap());
-    assert!(analysis["static_analysis"]["quality_score"].as_f64().unwrap() > 0.0);
-    assert_eq!(analysis["static_analysis"]["errors"].as_array().unwrap().len(), 0);
+    assert!(
+        analysis["static_analysis"]["quality_score"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+    assert_eq!(
+        analysis["static_analysis"]["errors"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[tokio::test]
@@ -67,7 +78,10 @@ async fn test_audit_low_trigger_skill() {
 
     // Low trigger skill should have warnings about missing fields
     let warnings = analysis["static_analysis"]["warnings"].as_array().unwrap();
-    assert!(!warnings.is_empty(), "Low-trigger skill should have warnings");
+    assert!(
+        !warnings.is_empty(),
+        "Low-trigger skill should have warnings"
+    );
 }
 
 #[tokio::test]

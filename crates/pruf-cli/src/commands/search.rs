@@ -5,9 +5,7 @@ use anyhow::{Context, Result};
 use crate::auth;
 
 pub async fn run(query: String, json: bool, limit: usize) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     let client = reqwest::Client::new();
     let url = format!(
@@ -65,7 +63,10 @@ pub async fn run(query: String, json: bool, limit: usize) -> Result<()> {
     println!();
 
     for skill in &skills {
-        let name = skill.get("name").and_then(|v| v.as_str()).unwrap_or("unknown");
+        let name = skill
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown");
         let author = skill.get("author").and_then(|v| v.as_str()).unwrap_or("-");
         let description = skill
             .get("description")

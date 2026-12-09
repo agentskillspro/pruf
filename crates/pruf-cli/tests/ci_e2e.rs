@@ -98,12 +98,7 @@ fn ci_min_quality_100_rejects_low_quality_skill() {
 
     Command::cargo_bin("pruf")
         .expect("binary not found")
-        .args([
-            "ci",
-            "--threshold",
-            "100",
-            dir.path().to_str().unwrap(),
-        ])
+        .args(["ci", "--threshold", "100", dir.path().to_str().unwrap()])
         .assert()
         .failure();
 }

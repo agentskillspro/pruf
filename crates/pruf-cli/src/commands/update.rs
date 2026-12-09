@@ -58,17 +58,13 @@ fn today_string() -> String {
         .args(["+%Y-%m-%d"])
         .output();
     match output {
-        Ok(o) if o.status.success() => {
-            String::from_utf8_lossy(&o.stdout).trim().to_string()
-        }
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
         _ => "unknown".to_string(),
     }
 }
 
 pub async fn run(skill_name: Option<String>, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     let mut record = load_installed();
 
@@ -94,9 +90,10 @@ pub async fn run(skill_name: Option<String>, json: bool) -> Result<()> {
     };
 
     if skills_to_check.is_empty()
-        && let Some(ref name) = skill_name {
-            anyhow::bail!("Skill '{}' is not installed.", name);
-        }
+        && let Some(ref name) = skill_name
+    {
+        anyhow::bail!("Skill '{}' is not installed.", name);
+    }
 
     let client = reqwest::Client::new();
     let mut updated: Vec<serde_json::Value> = Vec::new();
@@ -130,7 +127,10 @@ pub async fn run(skill_name: Option<String>, json: bool) -> Result<()> {
             Ok(i) => i,
             Err(e) => {
                 if !json {
-                    println!("  \x1b[33mWARN\x1b[0m: Failed to parse info for {}: {}", skill.name, e);
+                    println!(
+                        "  \x1b[33mWARN\x1b[0m: Failed to parse info for {}: {}",
+                        skill.name, e
+                    );
                 }
                 continue;
             }
@@ -138,7 +138,10 @@ pub async fn run(skill_name: Option<String>, json: bool) -> Result<()> {
 
         if info.version != skill.version && !info.version.is_empty() {
             if !json {
-                print!("  Updating {} v{} -> v{}...", skill.name, skill.version, info.version);
+                print!(
+                    "  Updating {} v{} -> v{}...",
+                    skill.name, skill.version, info.version
+                );
             }
 
             // Download the updated file
@@ -200,20 +203,12 @@ async fn download_skill_file(git_url: &str, file_path: &str) -> Result<String> {
         let base = git_url
             .trim_end_matches(".git")
             .replace("git@github.com:", "https://github.com/");
-        format!(
-            "{}/raw/main/{}",
-            base,
-            file_path.trim_start_matches('/')
-        )
+        format!("{}/raw/main/{}", base, file_path.trim_start_matches('/'))
     } else if git_url.contains("gitlab.com") {
         let base = git_url
             .trim_end_matches(".git")
             .replace("git@gitlab.com:", "https://gitlab.com/");
-        format!(
-            "{}/-/raw/main/{}",
-            base,
-            file_path.trim_start_matches('/')
-        )
+        format!("{}/-/raw/main/{}", base, file_path.trim_start_matches('/'))
     } else {
         format!(
             "{}/raw/main/{}",

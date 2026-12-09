@@ -285,14 +285,19 @@ async fn main() -> Result<()> {
         "pruf=info"
     };
 
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .init();
+    tracing_subscriber::fmt().with_env_filter(filter).init();
 
     match cli.command {
-        Commands::Check { path, format, max_tokens } | Commands::Lint { path, format, max_tokens } => {
-            commands::check::run(path, format, max_tokens).await
+        Commands::Check {
+            path,
+            format,
+            max_tokens,
         }
+        | Commands::Lint {
+            path,
+            format,
+            max_tokens,
+        } => commands::check::run(path, format, max_tokens).await,
         Commands::Trace {
             skill,
             prompt,
@@ -300,21 +305,56 @@ async fn main() -> Result<()> {
             model,
             json,
         } => commands::trace::run(skill, prompt, agent, model, json).await,
-        Commands::WhyNot { skill, prompt, all, json } => {
-            commands::why_not::run(skill, prompt, all, json).await
+        Commands::WhyNot {
+            skill,
+            prompt,
+            all,
+            json,
+        } => commands::why_not::run(skill, prompt, all, json).await,
+        Commands::Compare {
+            v1,
+            v2,
+            prompts,
+            json,
+        } => commands::compare::run(v1, v2, prompts, json).await,
+        Commands::Bench {
+            skill,
+            prompt,
+            prompts,
+            iterations,
+            harness,
+            models,
+            skills_dir,
+            compete_with,
+            json,
+        } => {
+            commands::bench::run(
+                skill,
+                prompt,
+                prompts,
+                iterations,
+                harness,
+                models,
+                skills_dir,
+                compete_with,
+                json,
+            )
+            .await
         }
-        Commands::Compare { v1, v2, prompts, json } => {
-            commands::compare::run(v1, v2, prompts, json).await
-        }
-        Commands::Bench { skill, prompt, prompts, iterations, harness, models, skills_dir, compete_with, json } => {
-            commands::bench::run(skill, prompt, prompts, iterations, harness, models, skills_dir, compete_with, json).await
-        }
-        Commands::Improve { skill, dry_run, apply, prompts, json } => {
-            commands::improve::run(skill, dry_run, apply, prompts, json).await
-        }
-        Commands::Ci { path, threshold, harness, format, cloud } => {
-            commands::ci::run(path, threshold, harness, format, cloud).await
-        }
+        Commands::Improve {
+            skill,
+            dry_run,
+            apply,
+            prompts,
+            json,
+        } => commands::improve::run(skill, dry_run, apply, prompts, json).await,
+        Commands::Ci {
+            path,
+            threshold,
+            harness,
+            format,
+            cloud,
+        } => commands::ci::run(path, threshold, harness, format, cloud).await,
         Commands::Mcp { port } => commands::mcp::run(port).await,
         Commands::Login { api_key } => commands::login::run(api_key).await,
         Commands::Logout => commands::logout::run().await,

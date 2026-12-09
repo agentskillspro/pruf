@@ -2,8 +2,7 @@
 
 use anyhow::{Context, Result};
 use pruf_core::{
-    lint_skill, parse_skill, CompareMetrics, CompareResult, LintConfig, Recommendation,
-    SkillResult,
+    CompareMetrics, CompareResult, LintConfig, Recommendation, SkillResult, lint_skill, parse_skill,
 };
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::{Path, PathBuf};
@@ -134,10 +133,16 @@ pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool)
         0.0
     };
 
-    let avg_quality_v1 =
-        v1_results.iter().map(|r| r.quality_score as f64).sum::<f64>() / v1_results.len() as f64;
-    let avg_quality_v2 =
-        v2_results.iter().map(|r| r.quality_score as f64).sum::<f64>() / v2_results.len() as f64;
+    let avg_quality_v1 = v1_results
+        .iter()
+        .map(|r| r.quality_score as f64)
+        .sum::<f64>()
+        / v1_results.len() as f64;
+    let avg_quality_v2 = v2_results
+        .iter()
+        .map(|r| r.quality_score as f64)
+        .sum::<f64>()
+        / v2_results.len() as f64;
 
     let avg_tokens_v1 =
         v1_results.iter().map(|r| r.tokens_used as i64).sum::<i64>() / v1_results.len() as i64;
@@ -184,11 +189,20 @@ pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool)
     }
 
     let (recommendation, reasoning) = if v2_wins > v1_wins {
-        (Recommendation::V2, "v2 scores better across the compared metrics.".to_string())
+        (
+            Recommendation::V2,
+            "v2 scores better across the compared metrics.".to_string(),
+        )
     } else if v1_wins > v2_wins {
-        (Recommendation::V1, "v1 scores better across the compared metrics.".to_string())
+        (
+            Recommendation::V1,
+            "v1 scores better across the compared metrics.".to_string(),
+        )
     } else {
-        (Recommendation::Inconclusive, "Both versions perform similarly across the compared metrics.".to_string())
+        (
+            Recommendation::Inconclusive,
+            "Both versions perform similarly across the compared metrics.".to_string(),
+        )
     };
 
     let compare_result = CompareResult {
@@ -210,10 +224,26 @@ pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool)
             avg_quality_v2,
             avg_tokens_v1,
             avg_tokens_v2,
-            if has_prompts { Some(trigger_rate_v1) } else { None },
-            if has_prompts { Some(trigger_rate_v2) } else { None },
-            if has_prompts { Some(avg_latency_v1) } else { None },
-            if has_prompts { Some(avg_latency_v2) } else { None },
+            if has_prompts {
+                Some(trigger_rate_v1)
+            } else {
+                None
+            },
+            if has_prompts {
+                Some(trigger_rate_v2)
+            } else {
+                None
+            },
+            if has_prompts {
+                Some(avg_latency_v1)
+            } else {
+                None
+            },
+            if has_prompts {
+                Some(avg_latency_v2)
+            } else {
+                None
+            },
             &compare_result.recommendation,
             &compare_result.reasoning,
         );
@@ -237,21 +267,11 @@ fn print_table(
     recommendation: &Recommendation,
     reasoning: &str,
 ) {
-    let v1_label = v1_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("v1");
-    let v2_label = v2_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("v2");
+    let v1_label = v1_path.file_name().and_then(|n| n.to_str()).unwrap_or("v1");
+    let v2_label = v2_path.file_name().and_then(|n| n.to_str()).unwrap_or("v2");
 
     println!();
-    println!(
-        "Comparing {} vs {}",
-        v1_path.display(),
-        v2_path.display()
-    );
+    println!("Comparing {} vs {}", v1_path.display(), v2_path.display());
     println!();
 
     // Header

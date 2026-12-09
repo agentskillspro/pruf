@@ -18,8 +18,14 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
     Ok(Skill {
         name,
         description,
-        author: metadata.custom.get("author").and_then(|v| v.as_str().map(String::from)),
-        version: metadata.custom.get("version").and_then(|v| v.as_str().map(String::from)),
+        author: metadata
+            .custom
+            .get("author")
+            .and_then(|v| v.as_str().map(String::from)),
+        version: metadata
+            .custom
+            .get("version")
+            .and_then(|v| v.as_str().map(String::from)),
         content: markdown,
         metadata,
         token_count,
@@ -370,7 +376,8 @@ Infrastructure management skill."#;
 
     #[test]
     fn test_extract_description_first_paragraph() {
-        let content = "# My Skill\n\nFirst paragraph is the description.\n\n## Details\n\nMore info here.";
+        let content =
+            "# My Skill\n\nFirst paragraph is the description.\n\n## Details\n\nMore info here.";
         let skill = parse_skill(content).unwrap();
         assert_eq!(
             skill.description,

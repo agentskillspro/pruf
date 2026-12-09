@@ -63,7 +63,11 @@ pub async fn run(
             println!(
                 "Competition: {} competitors ({})",
                 a.competitors.len(),
-                a.competitors.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")
+                a.competitors
+                    .iter()
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         println!("Harness: {}", harness_type);
@@ -79,9 +83,7 @@ pub async fn run(
     let mut matrix: Vec<CellResult> = Vec::new();
 
     for model_opt in &model_list {
-        let model_label = model_opt
-            .as_deref()
-            .unwrap_or("default");
+        let model_label = model_opt.as_deref().unwrap_or("default");
 
         let config = match model_opt {
             Some(m) => HarnessConfig::default().model(m.clone()),
@@ -91,7 +93,10 @@ pub async fn run(
 
         if !harness.is_available().await {
             if !json {
-                println!("  \x1b[33mSKIP\x1b[0m {} -- harness not available", model_label);
+                println!(
+                    "  \x1b[33mSKIP\x1b[0m {} -- harness not available",
+                    model_label
+                );
             }
             continue;
         }
@@ -146,11 +151,15 @@ pub async fn run(
             let successful = iterations - errors;
             let chosen = if !chosen_skills.is_empty() {
                 // Most common choice
-                let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+                let mut counts: std::collections::HashMap<&str, usize> =
+                    std::collections::HashMap::new();
                 for s in &chosen_skills {
                     *counts.entry(s.as_str()).or_insert(0) += 1;
                 }
-                counts.into_iter().max_by_key(|(_, c)| *c).map(|(s, _)| s.to_string())
+                counts
+                    .into_iter()
+                    .max_by_key(|(_, c)| *c)
+                    .map(|(s, _)| s.to_string())
             } else {
                 None
             };
@@ -182,7 +191,9 @@ pub async fn run(
             if !json {
                 let (icon, suffix) = if has_competition {
                     match &cell.chosen_skill {
-                        Some(name) if *name == skill.name => ("\x1b[32m✓\x1b[0m", format!(" → {}", name)),
+                        Some(name) if *name == skill.name => {
+                            ("\x1b[32m✓\x1b[0m", format!(" → {}", name))
+                        }
                         Some(name) => ("\x1b[31m✗\x1b[0m", format!(" → {}", name)),
                         None => ("\x1b[33m?\x1b[0m", String::new()),
                     }
@@ -253,7 +264,9 @@ pub async fn run(
 
             if !boundary_prompts.is_empty() {
                 println!();
-                println!("\x1b[1mBoundary prompts\x1b[0m (triggered on some models, failed on others):");
+                println!(
+                    "\x1b[1mBoundary prompts\x1b[0m (triggered on some models, failed on others):"
+                );
                 for p in boundary_prompts {
                     println!("  - \"{}\"", p);
                 }
@@ -336,11 +349,7 @@ fn build_prompt_list(
 }
 
 /// Print a boundary grid: prompts (rows) x models (columns)
-fn print_boundary_grid(
-    prompts: &[String],
-    models: &[Option<String>],
-    matrix: &[CellResult],
-) {
+fn print_boundary_grid(prompts: &[String], models: &[Option<String>], matrix: &[CellResult]) {
     println!();
     println!("\x1b[1mBoundary Grid:\x1b[0m");
 
@@ -349,10 +358,7 @@ fn print_boundary_grid(
     for m in models {
         let label = m.as_deref().unwrap_or("default");
         // Shorten model names for display
-        let short = label
-            .rsplit('/')
-            .next()
-            .unwrap_or(label);
+        let short = label.rsplit('/').next().unwrap_or(label);
         print!(" │ {:>12}", truncate(short, 12));
     }
     println!();
@@ -442,7 +448,11 @@ async fn run_simple(
                         " {:.2}s, {} tokens, {}",
                         result.latency_ms as f64 / 1000.0,
                         result.tokens_used,
-                        if result.triggered { "triggered" } else { "not triggered" }
+                        if result.triggered {
+                            "triggered"
+                        } else {
+                            "not triggered"
+                        }
                     );
                 }
             }
@@ -477,12 +487,19 @@ async fn run_simple(
         );
     } else {
         println!();
-        println!("  Latency (mean): {:.2}s", latencies.iter().sum::<f64>() / n as f64);
+        println!(
+            "  Latency (mean): {:.2}s",
+            latencies.iter().sum::<f64>() / n as f64
+        );
         println!("  Latency (p50):  {:.2}s", percentile(&sorted, 50.0));
-        println!("  Tokens (mean):  {:.0}", tokens.iter().sum::<usize>() as f64 / n as f64);
+        println!(
+            "  Tokens (mean):  {:.0}",
+            tokens.iter().sum::<usize>() as f64 / n as f64
+        );
         println!(
             "  Trigger rate:   {}/{} ({:.0}%)",
-            triggered_count, iterations,
+            triggered_count,
+            iterations,
             triggered_count as f64 / iterations as f64 * 100.0
         );
     }
@@ -547,22 +564,28 @@ fn build_arena(
             }
         }
         if !competitors.is_empty() {
-            return Ok(Some(SkillArena { target, competitors }));
+            return Ok(Some(SkillArena {
+                target,
+                competitors,
+            }));
         }
     }
 
     // Try auto-discover from ~/.claude/skills/
-    if skills_dir.is_none() && compete_with.is_none()
-        && let Some(home) = dirs::home_dir() {
-            let claude_skills = home.join(".claude").join("skills");
-            if claude_skills.exists() {
-                let arena = SkillArena::from_directory(target_path, &claude_skills).ok();
-                if let Some(a) = arena
-                    && !a.competitors.is_empty() {
-                        return Ok(Some(a));
-                    }
+    if skills_dir.is_none()
+        && compete_with.is_none()
+        && let Some(home) = dirs::home_dir()
+    {
+        let claude_skills = home.join(".claude").join("skills");
+        if claude_skills.exists() {
+            let arena = SkillArena::from_directory(target_path, &claude_skills).ok();
+            if let Some(a) = arena
+                && !a.competitors.is_empty()
+            {
+                return Ok(Some(a));
             }
         }
+    }
 
     Ok(None)
 }

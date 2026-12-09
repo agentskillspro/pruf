@@ -7,7 +7,7 @@
 //! - Trigger collisions with other skills (when --all is set)
 
 use anyhow::Result;
-use pruf_core::{parse_skill, semantic_overlap, skill_overlap, DiagnoseResult, FailureMode};
+use pruf_core::{DiagnoseResult, FailureMode, parse_skill, semantic_overlap, skill_overlap};
 use std::path::{Path, PathBuf};
 
 /// Default token budget limit for a single skill.
@@ -148,10 +148,7 @@ fn diagnose(
 /// Generate a suggested rewrite for the skill description by incorporating prompt keywords.
 fn generate_suggested_rewrite(description: &str, prompt: &str) -> String {
     // Extract meaningful words from the prompt (skip very short words)
-    let prompt_keywords: Vec<&str> = prompt
-        .split_whitespace()
-        .filter(|w| w.len() > 2)
-        .collect();
+    let prompt_keywords: Vec<&str> = prompt.split_whitespace().filter(|w| w.len() > 2).collect();
 
     if description.is_empty() {
         return prompt_keywords.join(", ");
@@ -195,23 +192,21 @@ fn find_competing_skills(skill_path: &Path, prompt: &str) -> Result<Vec<String>>
         // Skip the skill we're diagnosing
         if let Some(ref canonical) = canonical_skill
             && let Ok(entry_canonical) = entry.canonicalize()
-                && entry_canonical == *canonical {
-                    continue;
-                }
+            && entry_canonical == *canonical
+        {
+            continue;
+        }
 
         if let Ok(content) = std::fs::read_to_string(&entry)
-            && let Ok(other_skill) = parse_skill(&content) {
-                let other_desc = other_skill.description.as_deref().unwrap_or("");
-                let overlap = semantic_overlap(other_desc, prompt);
+            && let Ok(other_skill) = parse_skill(&content)
+        {
+            let other_desc = other_skill.description.as_deref().unwrap_or("");
+            let overlap = semantic_overlap(other_desc, prompt);
 
-                if overlap >= OVERLAP_THRESHOLD {
-                    competitors.push(format!(
-                        "{} (overlap: {:.2})",
-                        entry.display(),
-                        overlap
-                    ));
-                }
+            if overlap >= OVERLAP_THRESHOLD {
+                competitors.push(format!("{} (overlap: {:.2})", entry.display(), overlap));
             }
+        }
     }
 
     Ok(competitors)
@@ -238,10 +233,7 @@ fn walkdir(path: &std::path::Path) -> Result<Vec<PathBuf>> {
             if !name.starts_with('.') && name != "node_modules" && name != "target" {
                 files.extend(walkdir(&entry_path)?);
             }
-        } else if entry_path
-            .file_name()
-            .is_some_and(|n| n == "SKILL.md")
-        {
+        } else if entry_path.file_name().is_some_and(|n| n == "SKILL.md") {
             files.push(entry_path);
         }
     }
@@ -256,10 +248,7 @@ fn print_diagnosis(
     result: &DiagnoseResult,
     suggested_rewrite: &str,
 ) {
-    println!(
-        "\n\x1b[1mDiagnosis for {}\x1b[0m",
-        skill_path.display()
-    );
+    println!("\n\x1b[1mDiagnosis for {}\x1b[0m", skill_path.display());
     println!("Prompt: \x1b[36m\"{}\"\x1b[0m", prompt);
 
     // Failure mode
@@ -271,10 +260,7 @@ fn print_diagnosis(
         FailureMode::SyntaxError => "syntax_error",
         FailureMode::Unknown => "unknown",
     };
-    println!(
-        "\n\x1b[1mFailure Mode:\x1b[0m \x1b[31m{}\x1b[0m",
-        mode_str
-    );
+    println!("\n\x1b[1mFailure Mode:\x1b[0m \x1b[31m{}\x1b[0m", mode_str);
 
     // Semantic overlap with color based on score
     let overlap_color = if result.semantic_overlap_score >= OVERLAP_THRESHOLD {

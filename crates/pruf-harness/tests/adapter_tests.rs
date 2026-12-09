@@ -1,9 +1,8 @@
 use std::time::Duration;
 
 use pruf_harness::{
-    create_harness, ClaudeCodeHarness, CodexHarness, OpencodeHarness, CursorHarness,
-    AiderHarness, DroidHarness, Harness, HarnessConfig, HarnessError, ExecutionResult,
-    HarnessType,
+    AiderHarness, ClaudeCodeHarness, CodexHarness, CursorHarness, DroidHarness, ExecutionResult,
+    Harness, HarnessConfig, HarnessError, HarnessType, OpencodeHarness, create_harness,
 };
 
 // ---------------------------------------------------------------------------
@@ -96,10 +95,7 @@ fn parse_claude_code_variants() {
 
 #[test]
 fn parse_codex_variants() {
-    assert_eq!(
-        "codex".parse::<HarnessType>().unwrap(),
-        HarnessType::Codex
-    );
+    assert_eq!("codex".parse::<HarnessType>().unwrap(), HarnessType::Codex);
     assert_eq!(
         "codex-cli".parse::<HarnessType>().unwrap(),
         HarnessType::Codex
@@ -124,18 +120,12 @@ fn parse_cursor() {
 
 #[test]
 fn parse_aider() {
-    assert_eq!(
-        "aider".parse::<HarnessType>().unwrap(),
-        HarnessType::Aider
-    );
+    assert_eq!("aider".parse::<HarnessType>().unwrap(), HarnessType::Aider);
 }
 
 #[test]
 fn parse_droid() {
-    assert_eq!(
-        "droid".parse::<HarnessType>().unwrap(),
-        HarnessType::Droid
-    );
+    assert_eq!("droid".parse::<HarnessType>().unwrap(), HarnessType::Droid);
 }
 
 #[test]
@@ -144,14 +134,8 @@ fn parse_case_insensitive() {
         "Claude-Code".parse::<HarnessType>().unwrap(),
         HarnessType::ClaudeCode
     );
-    assert_eq!(
-        "CODEX".parse::<HarnessType>().unwrap(),
-        HarnessType::Codex
-    );
-    assert_eq!(
-        "AIDER".parse::<HarnessType>().unwrap(),
-        HarnessType::Aider
-    );
+    assert_eq!("CODEX".parse::<HarnessType>().unwrap(), HarnessType::Codex);
+    assert_eq!("AIDER".parse::<HarnessType>().unwrap(), HarnessType::Aider);
 }
 
 #[test]
@@ -227,9 +211,7 @@ fn config_builder_timeout() {
 
 #[test]
 fn config_builder_env() {
-    let cfg = HarnessConfig::default()
-        .env("FOO", "bar")
-        .env("BAZ", "qux");
+    let cfg = HarnessConfig::default().env("FOO", "bar").env("BAZ", "qux");
     assert_eq!(cfg.env.get("FOO").unwrap(), "bar");
     assert_eq!(cfg.env.get("BAZ").unwrap(), "qux");
 }

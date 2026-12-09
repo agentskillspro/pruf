@@ -14,9 +14,7 @@ struct LeaderboardEntry {
 }
 
 pub async fn run(limit: usize, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context(
-        "Not logged in. Run `pruf login` first.",
-    )?;
+    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
 
     let client = reqwest::Client::new();
     let url = format!("{}/api/leaderboard", creds.endpoint);

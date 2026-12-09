@@ -207,7 +207,9 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
 }
 
 /// Handle tools/call request
-async fn handle_tools_call(params: Option<serde_json::Value>) -> Result<serde_json::Value, McpError> {
+async fn handle_tools_call(
+    params: Option<serde_json::Value>,
+) -> Result<serde_json::Value, McpError> {
     let params = params.ok_or_else(|| McpError {
         code: -32602,
         message: "Missing params".to_string(),
@@ -221,7 +223,10 @@ async fn handle_tools_call(params: Option<serde_json::Value>) -> Result<serde_js
             message: "Missing tool name".to_string(),
         })?;
 
-    let arguments = params.get("arguments").cloned().unwrap_or(serde_json::json!({}));
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or(serde_json::json!({}));
 
     match tool_name {
         "skill/audit" => tools::audit::handle(arguments).await,
