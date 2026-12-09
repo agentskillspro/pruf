@@ -1,4 +1,4 @@
-//! Installing skills from ClaudeSkillsPro: download, verify, unpack, record.
+//! Installing skills from AgentSkillsPro: download, verify, unpack, record.
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};

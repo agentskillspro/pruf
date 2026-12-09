@@ -2,7 +2,7 @@
 //!
 //! Thin `wasm_bindgen` wrappers over the pure (no-I/O) functions of `pruf-core`,
 //! so a browser can lint a `SKILL.md`, diagnose triggers, and count tokens with
-//! zero backend calls. Powers the `pruf.claudeskillspro.com` playground.
+//! zero backend calls. Powers the `pruf.agentskillspro.com` playground.
 //!
 //! Only the fs-free surface is exposed — `SkillArena::from_directory` (which reads
 //! a skills directory) is intentionally omitted.

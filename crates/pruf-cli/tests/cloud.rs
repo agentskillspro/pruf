@@ -1,4 +1,4 @@
-//! Cloud commands end to end: the real binary against a mock ClaudeSkillsPro
+//! Cloud commands end to end: the real binary against a mock AgentSkillsPro
 //! API. `PRUF_HOME` and `HOME` point at temp dirs so nothing touches the
 //! machine running the tests.
 
@@ -373,7 +373,7 @@ async fn login_device_flow() {
         .and(path("/v1/auth/device/start"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "device_code": "dc_1", "user_code": "ABCD-EFGH",
-            "verification_uri": "https://console.claudeskillspro.com/device",
+            "verification_uri": "https://console.agentskillspro.com/device",
             "interval": 1, "expires_in": 30
         })))
         .mount(&env.server)
@@ -539,7 +539,7 @@ async fn publish_name_taken() {
     run(cmd)
         .await
         .code(2)
-        .stderr(predicate::str::contains("already on ClaudeSkillsPro"));
+        .stderr(predicate::str::contains("already on AgentSkillsPro"));
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Publish @claudeskillspro/pruf and its per-platform binary packages.
+// Publish @agentskillspro/pruf and its per-platform binary packages.
 //
 //   node packages/npm/publish.mjs <artifacts-dir> <version> [--dry-run]
 //
@@ -50,7 +50,7 @@ function publish(dir, name) {
 
 const optionalDependencies = {};
 for (const p of PLATFORMS) {
-  const name = `@claudeskillspro/pruf-${p.os}-${p.cpu}`;
+  const name = `@agentskillspro/pruf-${p.os}-${p.cpu}`;
   optionalDependencies[name] = version;
 
   const dir = mkdtempSync(join(tmpdir(), `pruf-npm-${p.os}-${p.cpu}-`));
@@ -68,9 +68,9 @@ for (const p of PLATFORMS) {
       {
         name,
         version,
-        description: `pruf binary for ${p.os}-${p.cpu}. Install @claudeskillspro/pruf instead.`,
-        homepage: "https://pruf.claudeskillspro.com",
-        repository: { type: "git", url: "git+https://github.com/claudeskillspro/pruf.git" },
+        description: `pruf binary for ${p.os}-${p.cpu}. Install @agentskillspro/pruf instead.`,
+        homepage: "https://pruf.agentskillspro.com",
+        repository: { type: "git", url: "git+https://github.com/agentskillspro/pruf.git" },
         license: "MIT",
         os: [p.os],
         cpu: [p.cpu],

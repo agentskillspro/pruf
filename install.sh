@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install pruf from GitHub Releases.
 #
-#   curl -fsSL https://github.com/claudeskillspro/pruf/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/install.sh | sh
 #
 # Environment:
 #   PRUF_VERSION      version to install, e.g. 0.1.0 (default: latest)
@@ -9,7 +9,7 @@
 
 set -eu
 
-REPO="claudeskillspro/pruf"
+REPO="agentskillspro/pruf"
 INSTALL_DIR="${PRUF_INSTALL_DIR:-$HOME/.local/bin}"
 
 say() { printf 'pruf: %s\n' "$1"; }
@@ -29,7 +29,7 @@ fi
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  *) die "unsupported OS $(uname -s). On Windows use: npx @claudeskillspro/pruf (or cargo install pruf)" ;;
+  *) die "unsupported OS $(uname -s). On Windows use: npx @agentskillspro/pruf (or cargo install pruf)" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x86_64 ;;

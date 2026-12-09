@@ -1,4 +1,4 @@
-//! `pruf search`: find skills on ClaudeSkillsPro (no account needed).
+//! `pruf search`: find skills on AgentSkillsPro (no account needed).
 
 use anstream::println;
 use anyhow::Result;

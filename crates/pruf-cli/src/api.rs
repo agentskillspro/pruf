@@ -1,4 +1,4 @@
-//! Client for the optional ClaudeSkillsPro API (`/v1/*`).
+//! Client for the optional AgentSkillsPro API (`/v1/*`).
 //!
 //! Only the cloud commands construct this; the offline commands never touch
 //! the network.
@@ -283,10 +283,10 @@ pub struct BundleConfirmed {
 pub enum ApiError {
     #[error("not logged in, or your session expired. Run `pruf login` (or set PRUF_API_KEY)")]
     Unauthorized,
-    #[error("your ClaudeSkillsPro plan doesn't allow this: {0}")]
+    #[error("your AgentSkillsPro plan doesn't allow this: {0}")]
     Forbidden(String),
     #[error(
-        "`{0}` is a paid skill you haven't bought yet. Buy it at https://www.claudeskillspro.com/skills/{0}"
+        "`{0}` is a paid skill you haven't bought yet. Buy it at https://www.agentskillspro.com/skills/{0}"
     )]
     PaymentRequired(String),
     #[error("not found: {0}")]
@@ -299,7 +299,7 @@ pub enum ApiError {
     RateLimited,
     #[error("the API at {0} doesn't support this yet")]
     Unsupported(String),
-    #[error("ClaudeSkillsPro returned {status}: {message}")]
+    #[error("AgentSkillsPro returned {status}: {message}")]
     Server { status: u16, message: String },
     #[error("couldn't reach {url}: {source}")]
     Network {

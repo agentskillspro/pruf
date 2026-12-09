@@ -1,4 +1,4 @@
-//! Where pruf keeps its state, and the optional ClaudeSkillsPro credentials.
+//! Where pruf keeps its state, and the optional AgentSkillsPro credentials.
 //!
 //! Nothing here is needed for the offline commands.
 
@@ -6,8 +6,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Default ClaudeSkillsPro API.
-pub const DEFAULT_ENDPOINT: &str = "https://api.claudeskillspro.com";
+/// Default AgentSkillsPro API.
+pub const DEFAULT_ENDPOINT: &str = "https://api.agentskillspro.com";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Credentials {

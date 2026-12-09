@@ -1,7 +1,7 @@
 //! Why-not diagnosis and trigger-conflict detection.
 //!
 //! Shared by the CLI (`pruf why-not`, `pruf doctor`), the WASM playground and
-//! the ClaudeSkillsPro API so every surface gives the same verdict.
+//! the AgentSkillsPro API so every surface gives the same verdict.
 
 use crate::scoring::{semantic_overlap, skill_overlap};
 use crate::types::{DiagnoseResult, FailureMode, Skill};

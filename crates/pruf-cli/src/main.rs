@@ -31,14 +31,14 @@ Gate in CI:
 Use inside Claude:
   mcp          Serve pruf's tools over MCP (claude mcp add pruf -- pruf mcp)
 
-ClaudeSkillsPro (optional account):
+AgentSkillsPro (optional account):
   search       Search the skill marketplace
   install      Install a skill
   update       Update installed skills
   results      Show a skill's trigger-rate results
   leaderboard  Show the top skills
   publish      Publish a skill
-  login        Log in to ClaudeSkillsPro
+  login        Log in to AgentSkillsPro
   logout       Log out";
 
 #[derive(Parser)]
@@ -47,7 +47,7 @@ ClaudeSkillsPro (optional account):
 #[command(
     help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}\n\nOptions:\n{options}{after-help}",
     before_help = COMMAND_GROUPS,
-    after_help = "Run `pruf` with no arguments to check every skill in this project and ~/.claude/skills.\nDocs: https://pruf.claudeskillspro.com/docs/"
+    after_help = "Run `pruf` with no arguments to check every skill in this project and ~/.claude/skills.\nDocs: https://pruf.agentskillspro.com/docs/"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -235,7 +235,7 @@ enum Commands {
         #[arg(long, default_value = "text")]
         format: String,
 
-        /// Run the checks on ClaudeSkillsPro instead of locally (needs `pruf login`)
+        /// Run the checks on AgentSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
         cloud: bool,
 
@@ -251,17 +251,17 @@ enum Commands {
         port: Option<u16>,
     },
 
-    /// Log in to ClaudeSkillsPro
+    /// Log in to AgentSkillsPro
     Login {
         /// API key (prompted interactively if not provided)
         #[arg(long)]
         api_key: Option<String>,
     },
 
-    /// Log out of ClaudeSkillsPro
+    /// Log out of AgentSkillsPro
     Logout,
 
-    /// Publish a skill to the ClaudeSkillsPro marketplace
+    /// Publish a skill to the AgentSkillsPro marketplace
     Publish {
         /// Skill directory or its SKILL.md
         #[arg(default_value = ".")]
@@ -292,7 +292,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Show the top skills on ClaudeSkillsPro
+    /// Show the top skills on AgentSkillsPro
     Leaderboard {
         /// Maximum number of entries to show
         #[arg(short, long, default_value = "20")]
@@ -307,7 +307,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Show a skill's trigger-rate results on ClaudeSkillsPro
+    /// Show a skill's trigger-rate results on AgentSkillsPro
     Results {
         /// Skill name or ID
         skill: String,
@@ -317,7 +317,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Install a skill from ClaudeSkillsPro
+    /// Install a skill from AgentSkillsPro
     Install {
         /// Skill name to install
         name: String,
@@ -331,7 +331,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Search the ClaudeSkillsPro skill marketplace
+    /// Search the AgentSkillsPro skill marketplace
     Search {
         /// Search query
         query: String,

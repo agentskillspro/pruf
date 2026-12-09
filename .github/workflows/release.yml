@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           for crate in pruf-core pruf-harness pruf-mcp pruf; do
-            status=$(curl -s -o /dev/null -w '%{http_code}' -A "pruf-release (github.com/claudeskillspro/pruf)" \
+            status=$(curl -s -o /dev/null -w '%{http_code}' -A "pruf-release (github.com/agentskillspro/pruf)" \
               "https://crates.io/api/v1/crates/$crate/$VERSION")
             if [ "$status" = "200" ]; then
               echo "$crate $VERSION already published, skipping"
@@ -173,7 +173,7 @@ jobs:
         shell: bash
         run: |
           for i in 1 2 3 4 5; do
-            out=$(npx -y "@claudeskillspro/pruf@${{ needs.preflight.outputs.version }}" --version) && break
+            out=$(npx -y "@agentskillspro/pruf@${{ needs.preflight.outputs.version }}" --version) && break
             sleep 30
           done
           echo "$out"

@@ -25,8 +25,8 @@ First public release.
   enabled). `bench --compete-with` installs rival skills for real.
 - MCP server tools `skill_audit`, `skill_diagnose`, `skill_trace`,
   `skill_compare`.
-- Static Linux binaries, `install.sh`, and `npx @claudeskillspro/pruf`.
-- Optional ClaudeSkillsPro commands on the `/v1` API: `search`,
+- Static Linux binaries, `install.sh`, and `npx @agentskillspro/pruf`.
+- Optional AgentSkillsPro commands on the `/v1` API: `search`,
   `leaderboard` and `results` need no account; `install`/`update` put skills
   in `~/.claude/skills` (or `--project`) after verifying their sha256;
   `login` uses a device code (or `--api-key` / `PRUF_API_KEY`); `publish`
@@ -47,5 +47,5 @@ First public release.
 - The MCP server no longer writes logs to stdout, replies to notifications,
   or advertises tool names the Claude API rejects.
 
-[Unreleased]: https://github.com/claudeskillspro/pruf/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/claudeskillspro/pruf/releases/tag/v0.1.0
+[Unreleased]: https://github.com/agentskillspro/pruf/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/agentskillspro/pruf/releases/tag/v0.1.0

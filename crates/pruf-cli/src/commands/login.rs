@@ -1,4 +1,4 @@
-//! `pruf login`: connect pruf to a ClaudeSkillsPro account (optional).
+//! `pruf login`: connect pruf to a AgentSkillsPro account (optional).
 
 use anstream::{eprintln, println};
 use anyhow::{Result, bail};
@@ -20,7 +20,7 @@ pub async fn run(api_key: Option<String>) -> Result<()> {
     // Device flow: show a code, the user approves it in a browser anywhere.
     let anon = Client::new(&base, None)?;
     let start = anon.device_start().await?;
-    println!("\nTo connect pruf to ClaudeSkillsPro, open:\n");
+    println!("\nTo connect pruf to AgentSkillsPro, open:\n");
     println!("  \x1b[36m{}\x1b[0m\n", start.verification_uri);
     println!("and enter the code  \x1b[1m{}\x1b[0m\n", start.user_code);
     eprintln!("Waiting for approval (Ctrl-C to cancel)...");

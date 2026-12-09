@@ -1,7 +1,7 @@
-//! Smoke tests against a real ClaudeSkillsPro API. Ignored by default.
+//! Smoke tests against a real AgentSkillsPro API. Ignored by default.
 //!
 //! ```sh
-//! PRUF_LIVE_API_URL=https://api.claudeskillspro.com \
+//! PRUF_LIVE_API_URL=https://api.agentskillspro.com \
 //!   cargo test -p pruf --test live_api -- --ignored live_readonly
 //! # Cloud CI too (needs a key; against a dev API any bearer works):
 //! PRUF_LIVE_API_URL=http://127.0.0.1:8080 PRUF_LIVE_API_KEY=cspk_... \

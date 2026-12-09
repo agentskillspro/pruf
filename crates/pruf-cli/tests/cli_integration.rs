@@ -346,7 +346,7 @@ fn help_is_grouped_by_outcome() {
         .success()
         .stdout(predicate::str::contains("Diagnose your skills (offline):"))
         .stdout(predicate::str::contains(
-            "ClaudeSkillsPro (optional account):",
+            "AgentSkillsPro (optional account):",
         ));
 }
 

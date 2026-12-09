@@ -1,7 +1,7 @@
 # Security
 
 Please report vulnerabilities privately through GitHub's
-[private vulnerability reporting](https://github.com/claudeskillspro/pruf/security/advisories/new).
+[private vulnerability reporting](https://github.com/agentskillspro/pruf/security/advisories/new).
 Don't open a public issue.
 
 ## What pruf touches
@@ -11,6 +11,6 @@ Don't open a public issue.
 - `trace`, `bench`, `compare`, `improve` and `ci --harness` run an agent CLI
   you have installed (for example `claude`). With Claude Code, pruf enables
   only the Skill tool, in a temporary directory.
-- Cloud commands talk to `https://api.claudeskillspro.com` (override with
+- Cloud commands talk to `https://api.agentskillspro.com` (override with
   `PRUF_API_URL`). Credentials are stored in `~/.pruf/credentials.json` with
   owner-only permissions.

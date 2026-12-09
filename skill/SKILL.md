@@ -6,7 +6,7 @@ description: Check Claude Agent Skills (SKILL.md files) for problems that stop t
 # pruf
 
 pruf is a CLI that diagnoses Agent Skills. Run it with Bash. If `pruf` isn't
-installed, use `npx -y @claudeskillspro/pruf` in its place.
+installed, use `npx -y @agentskillspro/pruf` in its place.
 
 ## Check every skill in the project
 

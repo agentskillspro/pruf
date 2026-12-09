@@ -3,17 +3,17 @@
 **Find out why your Claude skill doesn't fire, and fix it before your users notice.**
 
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
-[![npm](https://img.shields.io/npm/v/@claudeskillspro/pruf.svg)](https://www.npmjs.com/package/@claudeskillspro/pruf)
-[![CI](https://github.com/claudeskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/claudeskillspro/pruf/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
+[![CI](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Run it in any project. No install, no account, no network:
 
 ```sh
-npx @claudeskillspro/pruf
+npx @agentskillspro/pruf
 ```
 
-![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/claudeskillspro/pruf/main/.github/assets/doctor.png)
+![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/doctor.png)
 
 pruf finds every skill Claude Code would load (`.claude/skills/` and
 `~/.claude/skills/`). It reports:
@@ -27,13 +27,13 @@ It ends with the next command to run.
 ## Install
 
 ```sh
-npx @claudeskillspro/pruf                 # run without installing
+npx @agentskillspro/pruf                 # run without installing
 cargo install pruf                        # from crates.io
-curl -fsSL https://github.com/claudeskillspro/pruf/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/install.sh | sh
 ```
 
 Prebuilt binaries for Linux (static), macOS and Windows are on the
-[releases page](https://github.com/claudeskillspro/pruf/releases).
+[releases page](https://github.com/agentskillspro/pruf/releases).
 
 ## What do you need?
 
@@ -43,7 +43,7 @@ Prebuilt binaries for Linux (static), macOS and Windows are on the
 pruf why-not .claude/skills/code-review "save my changes"
 ```
 
-![pruf why-not output: the code-review skill probably won't fire for "save my changes", overlap 0.00 against a 0.60 threshold, with a suggested description](https://raw.githubusercontent.com/claudeskillspro/pruf/main/.github/assets/why-not.png)
+![pruf why-not output: the code-review skill probably won't fire for "save my changes", overlap 0.00 against a 0.60 threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
 
 You get:
 
@@ -76,7 +76,7 @@ Every rule comes from the
 - the description is at most 1,024 characters, has no XML, and says *when* to use the skill;
 - the body is under about 5k tokens.
 
-There are 16 rules in total; see [what each code means](https://pruf.claudeskillspro.com/lint/).
+There are 16 rules in total; see [what each code means](https://pruf.agentskillspro.com/lint/).
 
 ### "Stop broken skills reaching main"
 
@@ -89,11 +89,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npx -y @claudeskillspro/pruf ci . --format github --threshold 80
+      - run: npx -y @agentskillspro/pruf ci . --format github --threshold 80
 ```
 
 Failing skills show up as annotations on the pull request, and the job exits
-non-zero. See [CI integration](https://pruf.claudeskillspro.com/docs/ci-integration/).
+non-zero. See [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
 
 ### "Does it actually fire in Claude Code?"
 
@@ -118,14 +118,14 @@ skill.
 ### "Let Claude check its own skills"
 
 ```sh
-claude mcp add pruf -- npx -y @claudeskillspro/pruf mcp
+claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
 This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
 `skill_compare` tools. There's also a [skill](skill/SKILL.md) you can drop
 into `.claude/skills/pruf/`.
 
-### "Share or install skills" (optional ClaudeSkillsPro account)
+### "Share or install skills" (optional AgentSkillsPro account)
 
 ```sh
 pruf search "code review"         # no account needed
@@ -135,18 +135,18 @@ pruf publish .claude/skills/my-skill
 ```
 
 Everything above works without an account. Logging in to
-[ClaudeSkillsPro](https://www.claudeskillspro.com) adds publishing, trigger-rate
+[AgentSkillsPro](https://www.agentskillspro.com) adds publishing, trigger-rate
 results and leaderboards, and running CI in the cloud. See
-[Cloud](https://pruf.claudeskillspro.com/docs/cloud/).
+[Cloud](https://pruf.agentskillspro.com/docs/cloud/).
 
 ## Docs
 
-- [Your first 60 seconds](https://pruf.claudeskillspro.com/docs/getting-started/)
-- [CLI reference](https://pruf.claudeskillspro.com/docs/cli-reference/)
-- [Lint codes](https://pruf.claudeskillspro.com/lint/)
-- [MCP server](https://pruf.claudeskillspro.com/docs/mcp-server/)
-- [Architecture](https://pruf.claudeskillspro.com/docs/architecture/)
-- [Playground](https://pruf.claudeskillspro.com/playground/): lint a skill in your browser
+- [Your first 60 seconds](https://pruf.agentskillspro.com/docs/getting-started/)
+- [CLI reference](https://pruf.agentskillspro.com/docs/cli-reference/)
+- [Lint codes](https://pruf.agentskillspro.com/lint/)
+- [MCP server](https://pruf.agentskillspro.com/docs/mcp-server/)
+- [Architecture](https://pruf.agentskillspro.com/docs/architecture/)
+- [Playground](https://pruf.agentskillspro.com/playground/): lint a skill in your browser
 
 ## Development
 
@@ -165,9 +165,9 @@ Rust 1.88+. The workspace has these crates:
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-pruf is part of [ClaudeSkillsPro](https://www.claudeskillspro.com), alongside:
+pruf is part of [AgentSkillsPro](https://www.agentskillspro.com), alongside:
 
-- [kungfu](https://kungfu.claudeskillspro.com): skill security scanning;
-- [serum](https://serum.claudeskillspro.com): model behaviour testing.
+- [kungfu](https://kungfu.agentskillspro.com): skill security scanning;
+- [serum](https://serum.agentskillspro.com): model behaviour testing.
 
 MIT licensed.

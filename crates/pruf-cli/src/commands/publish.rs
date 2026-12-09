@@ -1,4 +1,4 @@
-//! `pruf publish`: publish a skill to the ClaudeSkillsPro marketplace.
+//! `pruf publish`: publish a skill to the AgentSkillsPro marketplace.
 //!
 //! Lints locally first: a skill Claude won't load isn't published.
 
@@ -54,7 +54,7 @@ pub async fn run(o: Options) -> Result<()> {
 
     let client = Client::from_env()?;
     if !client.has_token() {
-        bail!("publishing needs a ClaudeSkillsPro account: run `pruf login` first");
+        bail!("publishing needs a AgentSkillsPro account: run `pruf login` first");
     }
 
     let bundle = registry::pack(&dir)?;
@@ -78,7 +78,7 @@ pub async fn run(o: Options) -> Result<()> {
     match client.create_listing(&listing).await {
         Ok(_) => {}
         Err(ApiError::Conflict(msg)) => bail!(
-            "`{}` is already on ClaudeSkillsPro ({msg}). Rename the skill, or publish new \
+            "`{}` is already on AgentSkillsPro ({msg}). Rename the skill, or publish new \
              versions from the console.",
             listing.slug
         ),
@@ -105,10 +105,7 @@ pub async fn run(o: Options) -> Result<()> {
             "\x1b[32m✓\x1b[0m Published {} {} (quality {}/100, scan: {})",
             confirmed.slug, confirmed.version, lint.quality_score, confirmed.scan
         );
-        println!(
-            "  https://www.claudeskillspro.com/skills/{}",
-            confirmed.slug
-        );
+        println!("  https://www.agentskillspro.com/skills/{}", confirmed.slug);
         println!(
             "  Anyone can now run: \x1b[36mpruf install {}\x1b[0m",
             confirmed.slug

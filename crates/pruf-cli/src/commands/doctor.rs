@@ -22,7 +22,7 @@ const YELLOW: &str = "\x1b[33m";
 const CYAN: &str = "\x1b[36m";
 const RESET: &str = "\x1b[0m";
 
-const DOCS: &str = "https://pruf.claudeskillspro.com/docs/";
+const DOCS: &str = "https://pruf.agentskillspro.com/docs/";
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

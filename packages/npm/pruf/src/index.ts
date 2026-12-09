@@ -24,7 +24,7 @@ function getBinaryPath(): string {
     process.exit(1);
   }
 
-  const packageName = `@claudeskillspro/pruf-${platform}-${arch}`;
+  const packageName = `@agentskillspro/pruf-${platform}-${arch}`;
   const binaryName = process.platform === "win32" ? "pruf.exe" : "pruf";
 
   const packagePath = resolvePackage(packageName);
@@ -42,7 +42,7 @@ function getBinaryPath(): string {
   }
 
   console.error(`pruf binary not found for ${platform}-${arch}.`);
-  console.error("Try reinstalling:  npm uninstall @claudeskillspro/pruf && npm install @claudeskillspro/pruf");
+  console.error("Try reinstalling:  npm uninstall @agentskillspro/pruf && npm install @agentskillspro/pruf");
   console.error("Or install via cargo:  cargo install pruf");
   process.exit(1);
 }

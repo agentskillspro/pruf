@@ -5,7 +5,7 @@ Thanks for helping make skills fire more reliably.
 ## Setup
 
 ```sh
-git clone https://github.com/claudeskillspro/pruf
+git clone https://github.com/agentskillspro/pruf
 cd pruf
 cargo test --workspace
 ```
@@ -30,7 +30,7 @@ If you change CLI output, review and accept the snapshots with
    (errors stop a skill loading or firing; warnings are advice).
 2. Add a unit test next to the others in that file.
 3. Document it in the micro site's `src/data/lint-codes.json`
-   ([pruf-claudeskillspro-com](https://github.com/claudeskillspro/pruf-claudeskillspro-com)).
+   ([pruf-agentskillspro-com](https://github.com/agentskillspro/pruf-agentskillspro-com)).
 4. Add a line to `CHANGELOG.md` under Unreleased.
 
 ## Releasing

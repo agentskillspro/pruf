@@ -22,4 +22,4 @@ Skills competing for the same prompts
 Next
   → Fix Deploy helper: pruf check .claude/skills/no-frontmatter/SKILL.md
   → Separate overlapping skills: pruf why-not .claude/skills/commit-helper "<a prompt meant for it>" --all
-  → Block broken skills in CI: pruf ci --format github  (https://pruf.claudeskillspro.com/docs/ci-integration/)
+  → Block broken skills in CI: pruf ci --format github  (https://pruf.agentskillspro.com/docs/ci-integration/)

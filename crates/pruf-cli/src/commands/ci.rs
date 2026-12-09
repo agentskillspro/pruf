@@ -204,7 +204,7 @@ fn gh_escape(s: &str) -> String {
         .replace('\n', "%0A")
 }
 
-/// Run the checks on ClaudeSkillsPro: upload the SKILL.md files, poll the job,
+/// Run the checks on AgentSkillsPro: upload the SKILL.md files, poll the job,
 /// report like a local run.
 async fn run_cloud(
     path: &std::path::Path,
@@ -218,7 +218,7 @@ async fn run_cloud(
     let client = Client::from_env()?;
     if !client.has_token() {
         anyhow::bail!(
-            "cloud CI needs a ClaudeSkillsPro account: run `pruf login` or set PRUF_API_KEY"
+            "cloud CI needs a AgentSkillsPro account: run `pruf login` or set PRUF_API_KEY"
         );
     }
     client.require("pruf_ci").await?;

@@ -1,4 +1,4 @@
-//! `pruf install`: install a skill from ClaudeSkillsPro where Claude Code finds it.
+//! `pruf install`: install a skill from AgentSkillsPro where Claude Code finds it.
 
 use anstream::println;
 use anyhow::Result;
