@@ -753,7 +753,7 @@ async fn ci_cloud_uploads_contents_and_reports() {
             "::warning file=.claude/skills/code-review/SKILL.md,title=pruf W007::no when",
         ))
         .stdout(predicate::str::contains(
-            "title=pruf claude/sonnet::fired in 50% of 2 runs",
+            "title=pruf claude/sonnet::fired in 50%25 of 2 runs",
         ));
 
     let reqs = env.server.received_requests().await.unwrap();
@@ -769,12 +769,66 @@ async fn ci_cloud_uploads_contents_and_reports() {
 #[tokio::test]
 async fn ci_cloud_requires_login() {
     let env = Env::new().await;
+    env.write_skill(".claude/skills/code-review", SKILL);
     let mut cmd = env.pruf();
     cmd.args(["ci", ".", "--cloud"]);
     run(cmd)
         .await
         .code(2)
         .stderr(predicate::str::contains("pruf login"));
+}
+
+#[tokio::test]
+async fn ci_cloud_rejects_incomplete_results() {
+    let env = Env::new().await;
+    env.capabilities(&["pruf_ci"]).await;
+    env.write_skill(".claude/skills/code-review", SKILL);
+    env.write_skill(
+        ".claude/skills/other",
+        &SKILL.replace("code-review", "other"),
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/pruf/ci/jobs"))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({
+            "job_id": "pj_2", "status": "queued", "poll_after_secs": 1
+        })))
+        .mount(&env.server)
+        .await;
+    // Only one of the two files comes back, and the job claims success.
+    Mock::given(method("GET"))
+        .and(path("/v1/pruf/ci/jobs/pj_2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "job_id": "pj_2", "status": "completed", "passed": true,
+            "results": [{
+                "path": ".claude/skills/code-review/SKILL.md", "name": "code-review",
+                "valid": true, "passed": true, "quality_score": 95, "token_count": 20
+            }]
+        })))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.args(["ci", ".", "--cloud"])
+        .env("PRUF_API_KEY", "aspk_ci");
+    run(cmd).await.code(2).stderr(predicate::str::contains(
+        "no result for .claude/skills/other/SKILL.md",
+    ));
+}
+
+#[tokio::test]
+async fn ci_cloud_doesnt_upload_files_that_arent_skills() {
+    let env = Env::new().await;
+    env.write_skill(".claude/skills/notes", "just some notes, no frontmatter\n");
+    // No mocks: nothing is uploaded, so no login or API is needed.
+    let mut cmd = env.pruf();
+    cmd.args(["ci", ".", "--cloud"]);
+    run(cmd)
+        .await
+        .code(1)
+        .stdout(predicate::str::contains(
+            "FAIL .claude/skills/notes/SKILL.md",
+        ))
+        .stdout(predicate::str::contains("not uploaded"));
+    assert!(env.server.received_requests().await.unwrap().is_empty());
 }
 
 // ---------------------------------------------------------------------------
