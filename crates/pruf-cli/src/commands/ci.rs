@@ -256,7 +256,7 @@ async fn run_cloud(
         match job.status.as_str() {
             "completed" | "failed" => break job,
             _ if std::time::Instant::now() >= deadline => anyhow::bail!(
-                "job {} didn't finish within {}s; check it later with the same command",
+                "job {} didn't finish within {}s (the queue may be busy); try again with a longer --timeout",
                 created.job_id,
                 timeout.as_secs()
             ),
@@ -310,6 +310,18 @@ async fn run_cloud(
                     gh_escape(&w.message)
                 );
             }
+            for c in r.cells.iter().filter(|c| c.status == "ok") {
+                if let Some(rate) = c.trigger_rate {
+                    println!(
+                        "::notice file={},title=pruf {}/{}::fired in {:.0}% of {} runs",
+                        r.path,
+                        c.harness,
+                        c.model,
+                        rate * 100.0,
+                        c.runs
+                    );
+                }
+            }
         } else {
             let status = if r.passed {
                 "\x1b[32mPASS\x1b[0m"
@@ -326,13 +338,23 @@ async fn run_cloud(
             for e in &r.errors {
                 println!("  \x1b[31mERROR\x1b[0m [{}]: {}", e.code, e.message);
             }
-            for c in r.cells.iter().filter(|c| c.status != "ok") {
-                println!(
-                    "  \x1b[2m{} / {}: {}\x1b[0m",
-                    c.harness,
-                    c.model,
-                    c.reason.as_deref().unwrap_or("not run")
-                );
+            for c in &r.cells {
+                match (c.status.as_str(), c.trigger_rate) {
+                    ("ok", Some(rate)) => println!(
+                        "  {} / {}: fired in {:.0}% of {} run{}",
+                        c.harness,
+                        c.model,
+                        rate * 100.0,
+                        c.runs,
+                        if c.runs == 1 { "" } else { "s" }
+                    ),
+                    _ => println!(
+                        "  \x1b[2m{} / {}: {}\x1b[0m",
+                        c.harness,
+                        c.model,
+                        c.reason.as_deref().unwrap_or("not run")
+                    ),
+                }
             }
         }
     }

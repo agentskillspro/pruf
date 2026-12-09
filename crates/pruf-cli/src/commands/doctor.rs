@@ -201,7 +201,11 @@ fn print_report(report: &Report) {
         .filter(|r| r.source == "personal")
         .count();
     let summary = if personal > 0 {
-        format!(" {DIM}({} project, {} personal){RESET}", n - personal, personal)
+        format!(
+            " {DIM}({} project, {} personal){RESET}",
+            n - personal,
+            personal
+        )
     } else {
         String::new()
     };

@@ -576,7 +576,11 @@ async fn ci_cloud_uploads_contents_and_reports() {
             "results": [{
                 "path": ".claude/skills/code-review/SKILL.md", "name": "code-review",
                 "valid": true, "passed": false, "quality_score": 75, "token_count": 20,
-                "errors": [], "warnings": [{ "code": "W007", "message": "no when" }]
+                "errors": [], "warnings": [{ "code": "W007", "message": "no when" }],
+                "cells": [
+                    { "harness": "claude", "model": "sonnet", "trigger_rate": 0.5, "runs": 2, "status": "ok" },
+                    { "harness": "aider", "model": "default", "runs": 0, "status": "unavailable", "reason": "can't see skill invocations" }
+                ]
             }]
         })))
         .mount(&env.server)
@@ -599,6 +603,9 @@ async fn ci_cloud_uploads_contents_and_reports() {
         .stderr(predicate::str::contains("pj_1"))
         .stdout(predicate::str::contains(
             "::warning file=.claude/skills/code-review/SKILL.md,title=pruf W007::no when",
+        ))
+        .stdout(predicate::str::contains(
+            "title=pruf claude/sonnet::fired in 50% of 2 runs",
         ));
 
     let reqs = env.server.received_requests().await.unwrap();
