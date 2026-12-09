@@ -31,7 +31,8 @@ First public release.
   in `~/.claude/skills` (or `--project`) after verifying their sha256;
   `login` uses a device code (or `--api-key` / `PRUF_API_KEY`); `publish`
   lints first and uploads a bundle; `ci --cloud` uploads skill contents and
-  reports like a local run.
+  reports like a local run, including measured agent trigger rates when
+  the server runs agents. An interrupted `publish` of your own skill resumes.
 
 ### Changed
 - The crate is published as `pruf` (`cargo install pruf`).
