@@ -4,7 +4,7 @@
 //! PRUF_LIVE_API_URL=https://api.agentskillspro.com \
 //!   cargo test -p pruf --test live_api -- --ignored live_readonly
 //! # Cloud CI too (needs a key; against a dev API any bearer works):
-//! PRUF_LIVE_API_URL=http://127.0.0.1:8080 PRUF_LIVE_API_KEY=cspk_... \
+//! PRUF_LIVE_API_URL=http://127.0.0.1:8080 PRUF_LIVE_API_KEY=aspk_... \
 //!   cargo test -p pruf --test live_api -- --ignored
 //! ```
 

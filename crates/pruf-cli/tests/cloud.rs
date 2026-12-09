@@ -199,7 +199,7 @@ async fn install_puts_the_skill_where_claude_finds_it() {
 
     let mut cmd = env.pruf();
     cmd.args(["install", "code-review"])
-        .env("PRUF_API_KEY", "cspk_secret");
+        .env("PRUF_API_KEY", "aspk_secret");
     run(cmd)
         .await
         .success()
@@ -310,7 +310,7 @@ async fn login_with_api_key_saves_private_credentials() {
     let env = Env::new().await;
     Mock::given(method("GET"))
         .and(path("/v1/auth/session"))
-        .and(header("authorization", "Bearer cspk_test"))
+        .and(header("authorization", "Bearer aspk_test"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_json(json!({ "workspace_id": "ws_1", "email": "dev@example.com" })),
@@ -319,14 +319,14 @@ async fn login_with_api_key_saves_private_credentials() {
         .await;
 
     let mut cmd = env.pruf();
-    cmd.args(["login", "--api-key", "cspk_test"]);
+    cmd.args(["login", "--api-key", "aspk_test"]);
     run(cmd)
         .await
         .success()
         .stdout(predicate::str::contains("Logged in as dev@example.com"));
 
     let saved = std::fs::read_to_string(credentials(&env)).unwrap();
-    assert!(saved.contains("cspk_test"));
+    assert!(saved.contains("aspk_test"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -358,7 +358,7 @@ async fn login_with_a_bad_key_fails_and_saves_nothing() {
         .mount(&env.server)
         .await;
     let mut cmd = env.pruf();
-    cmd.args(["login", "--api-key", "cspk_bad"]);
+    cmd.args(["login", "--api-key", "aspk_bad"]);
     run(cmd)
         .await
         .code(2)
@@ -387,7 +387,7 @@ async fn login_device_flow() {
     Mock::given(method("POST"))
         .and(path("/v1/auth/device/poll"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({ "status": "granted", "token": "cspk_dev", "workspace_id": "ws_9" }),
+            json!({ "status": "granted", "token": "aspk_dev", "workspace_id": "ws_9" }),
         ))
         .mount(&env.server)
         .await;
@@ -407,7 +407,7 @@ async fn login_device_flow() {
     assert!(
         std::fs::read_to_string(credentials(&env))
             .unwrap()
-            .contains("cspk_dev")
+            .contains("aspk_dev")
     );
 }
 
@@ -417,7 +417,7 @@ async fn logout_revokes_the_key_pruf_created() {
     std::fs::write(
         credentials(&env),
         format!(
-            r#"{{"token":"cspk_dev","endpoint":"{}","created_by_login":true}}"#,
+            r#"{{"token":"aspk_dev","endpoint":"{}","created_by_login":true}}"#,
             env.server.uri()
         ),
     )
@@ -449,7 +449,7 @@ async fn logout_keeps_a_key_you_supplied() {
     let env = Env::new().await;
     std::fs::write(
         credentials(&env),
-        format!(r#"{{"token":"cspk_ci","endpoint":"{}"}}"#, env.server.uri()),
+        format!(r#"{{"token":"aspk_ci","endpoint":"{}"}}"#, env.server.uri()),
     )
     .unwrap();
     Mock::given(method("GET"))
@@ -479,7 +479,7 @@ async fn old_credentials_file_still_loads() {
     std::fs::write(
         credentials(&env),
         format!(
-            r#"{{"api_key":"cspk_old","endpoint":"{}"}}"#,
+            r#"{{"api_key":"aspk_old","endpoint":"{}"}}"#,
             env.server.uri()
         ),
     )
@@ -487,7 +487,7 @@ async fn old_credentials_file_still_loads() {
     // The saved endpoint and the legacy `api_key` field are both honoured.
     Mock::given(method("GET"))
         .and(path("/v1/marketplace/search"))
-        .and(header("authorization", "Bearer cspk_old"))
+        .and(header("authorization", "Bearer aspk_old"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!([{ "slug": "x", "name": "X" }])),
         )
@@ -523,7 +523,7 @@ async fn publish_refuses_a_skill_that_wont_load() {
     let env = Env::new().await;
     let dir = env.write_skill("broken", "# no frontmatter\n");
     let mut cmd = env.pruf();
-    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_x");
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_x");
     run(cmd)
         .await
         .code(2)
@@ -569,7 +569,7 @@ async fn publish_uploads_and_confirms() {
         .await;
 
     let mut cmd = env.pruf();
-    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
     run(cmd)
         .await
         .success()
@@ -602,7 +602,7 @@ async fn publish_name_taken_by_someone_else() {
         .mount(&env.server)
         .await;
     let mut cmd = env.pruf();
-    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
     run(cmd)
         .await
         .code(2)
@@ -640,7 +640,7 @@ async fn publish_resumes_own_unfinished_listing() {
         .mount(&env.server)
         .await;
     let mut cmd = env.pruf();
-    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "aspk_pub");
     run(cmd)
         .await
         .success()
@@ -702,7 +702,7 @@ async fn ci_cloud_uploads_contents_and_reports() {
         "--format",
         "github",
     ])
-    .env("PRUF_API_KEY", "cspk_ci");
+    .env("PRUF_API_KEY", "aspk_ci");
     run(cmd)
         .await
         .code(1)

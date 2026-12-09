@@ -791,7 +791,7 @@ mod tests {
                 .mount(&server)
                 .await;
         }
-        let c = client(&server, Some("cspk_x")).await;
+        let c = client(&server, Some("aspk_x")).await;
         assert!(matches!(c.skill("a").await, Err(ApiError::Unauthorized)));
         assert!(matches!(
             c.skill("b").await,
@@ -831,7 +831,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/v1/auth/session"))
-            .and(header("authorization", "Bearer cspk_secret"))
+            .and(header("authorization", "Bearer aspk_secret"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_json(serde_json::json!({ "workspace_id": "ws_1" })),
@@ -848,7 +848,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200))
             .mount(&server)
             .await;
-        let c = client(&server, Some("cspk_secret")).await;
+        let c = client(&server, Some("aspk_secret")).await;
         c.session().await.unwrap();
         c.fetch_bundle(&format!("{}/bucket/b.tar.zst?sig=1", server.uri()))
             .await
@@ -884,7 +884,7 @@ mod tests {
             .and(path("/v1/auth/device/poll"))
             .and(wiremock::matchers::body_json(serde_json::json!({ "device_code": "g" })))
             .respond_with(ResponseTemplate::new(200).set_body_json(
-                serde_json::json!({ "status": "granted", "token": "cspk_new", "workspace_id": "ws_1" }),
+                serde_json::json!({ "status": "granted", "token": "aspk_new", "workspace_id": "ws_1" }),
             ))
             .mount(&server)
             .await;
@@ -906,7 +906,7 @@ mod tests {
             DevicePoll::Expired
         ));
         match c.device_poll("g").await.unwrap() {
-            DevicePoll::Granted(g) => assert_eq!(g.token, "cspk_new"),
+            DevicePoll::Granted(g) => assert_eq!(g.token, "aspk_new"),
             other => panic!("{other:?}"),
         }
     }
