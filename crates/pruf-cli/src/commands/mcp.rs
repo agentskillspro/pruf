@@ -1,5 +1,6 @@
 //! MCP server command
 
+use anstream::eprintln;
 use anyhow::Result;
 
 /// Serve MCP over stdio. Nothing but JSON-RPC may be written to stdout.

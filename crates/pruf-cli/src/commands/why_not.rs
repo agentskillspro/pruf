@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use crate::discover;
 
 pub async fn run(skill_path: PathBuf, prompt: String, all: bool, json: bool) -> Result<()> {
-    let skill_path = resolve_skill_path(skill_path)?;
+    let skill_path = discover::skill_file(skill_path)?;
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("couldn't read {}", skill_path.display()))?;
     let skill = parse_skill(&content)
@@ -43,16 +43,6 @@ pub async fn run(skill_path: PathBuf, prompt: String, all: bool, json: bool) -> 
     }
 
     Ok(())
-}
-
-/// Accept either a SKILL.md path or the skill's directory.
-fn resolve_skill_path(path: PathBuf) -> Result<PathBuf> {
-    if path.is_dir() {
-        let file = path.join("SKILL.md");
-        anyhow::ensure!(file.is_file(), "no SKILL.md in {}", path.display());
-        return Ok(file);
-    }
-    Ok(path)
 }
 
 /// Every other installed skill (project + ~/.claude/skills).

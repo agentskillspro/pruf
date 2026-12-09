@@ -1,5 +1,6 @@
 //! `pruf results` command
 
+use anstream::{print, println};
 use anyhow::{Context, Result};
 
 use crate::auth;

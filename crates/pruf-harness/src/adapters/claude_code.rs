@@ -124,13 +124,21 @@ impl ClaudeCodeHarness {
         Self { config }
     }
 
+    /// The binary to run. Relative paths are made absolute because the agent
+    /// runs from inside a scratch directory.
     fn binary_path(&self) -> String {
-        self.config
+        let configured = self
+            .config
             .binary_path
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| std::env::var(BINARY_ENV).ok())
-            .unwrap_or_else(|| "claude".to_string())
+            .clone()
+            .or_else(|| std::env::var_os(BINARY_ENV).map(Into::into));
+        match configured {
+            Some(p) if p.components().count() > 1 && p.is_relative() => {
+                std::path::absolute(&p).unwrap_or(p).to_string_lossy().into_owned()
+            }
+            Some(p) => p.to_string_lossy().into_owned(),
+            None => "claude".to_string(),
+        }
     }
 
     async fn run(&self, skill: &Skill, prompt: &str) -> Result<(StreamOutcome, u64)> {

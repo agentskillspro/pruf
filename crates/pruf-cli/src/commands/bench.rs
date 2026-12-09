@@ -1,5 +1,6 @@
 //! Benchmark command - test a skill across prompts and models to find boundaries
 
+use anstream::{print, println};
 use anyhow::{Context, Result};
 use pruf_core::SkillArena;
 use pruf_harness::{HarnessConfig, HarnessType};
@@ -18,6 +19,7 @@ pub async fn run(
     compete_with: Option<Vec<PathBuf>>,
     json: bool,
 ) -> Result<()> {
+    let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;

@@ -1,5 +1,6 @@
 //! `pruf logout` command
 
+use anstream::println;
 use anyhow::Result;
 
 use crate::auth;

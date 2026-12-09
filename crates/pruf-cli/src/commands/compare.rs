@@ -1,5 +1,6 @@
 //! Compare command - compare two skill versions side-by-side
 
+use anstream::println;
 use anyhow::{Context, Result};
 use pruf_core::{
     CompareMetrics, CompareResult, LintConfig, Recommendation, SkillResult, lint_skill, parse_skill,
@@ -14,6 +15,8 @@ pub async fn run(
     agent: String,
     json: bool,
 ) -> Result<()> {
+    let v1 = crate::discover::skill_file(v1)?;
+    let v2 = crate::discover::skill_file(v2)?;
     // 1. Read and parse both skills
     let content_v1 = std::fs::read_to_string(&v1)
         .with_context(|| format!("Failed to read skill v1: {}", v1.display()))?;

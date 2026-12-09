@@ -58,6 +58,16 @@ fn project(dir: &Path, seen: &mut HashSet<PathBuf>) -> Vec<PathBuf> {
     out
 }
 
+/// Accept either a SKILL.md path or the skill's directory.
+pub fn skill_file(path: PathBuf) -> Result<PathBuf> {
+    if path.is_dir() {
+        let file = path.join("SKILL.md");
+        anyhow::ensure!(file.is_file(), "no SKILL.md in {}", path.display());
+        return Ok(file);
+    }
+    Ok(path)
+}
+
 /// The skills an agent would see from `cwd`: project skills (respecting
 /// .gitignore) plus personal skills in `home/.claude/skills`. Deduplicated.
 pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {

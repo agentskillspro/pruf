@@ -1,5 +1,6 @@
 //! `pruf login` command
 
+use anstream::{eprint, println};
 use anyhow::Result;
 use std::io::{self, BufRead, Write};
 

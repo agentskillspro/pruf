@@ -1,5 +1,6 @@
 //! `pruf leaderboard` command
 
+use anstream::println;
 use anyhow::{Context, Result};
 
 use crate::auth;

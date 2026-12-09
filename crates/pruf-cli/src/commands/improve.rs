@@ -1,5 +1,6 @@
 //! Improve command - auto-improve a SKILL.md by analyzing failed prompts
 
+use anstream::println;
 use anyhow::{Context, Result};
 use pruf_core::RewriteSuggestion;
 use pruf_harness::{HarnessConfig, HarnessType};
@@ -149,6 +150,7 @@ pub async fn run(
     prompts_file: Option<PathBuf>,
     json: bool,
 ) -> Result<()> {
+    let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file.
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
