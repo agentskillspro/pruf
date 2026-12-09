@@ -33,6 +33,8 @@ First public release.
   lints first and uploads a bundle; `ci --cloud` uploads skill contents and
   reports like a local run, including measured agent trigger rates when
   the server runs agents. An interrupted `publish` of your own skill resumes.
+  `logout` revokes the key `login` created, but never a key you supplied.
+- Same lint results whichever line endings a SKILL.md uses.
 
 ### Changed
 - The crate is published as `pruf` (`cargo install pruf`).

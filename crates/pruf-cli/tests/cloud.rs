@@ -412,6 +412,68 @@ async fn login_device_flow() {
 }
 
 #[tokio::test]
+async fn logout_revokes_the_key_pruf_created() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        format!(
+            r#"{{"token":"cspk_dev","endpoint":"{}","created_by_login":true}}"#,
+            env.server.uri()
+        ),
+    )
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "workspace_id": "ws_1", "principal": "api_key", "session_id": "key_123" }),
+        ))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/auth/keys/key_123"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("logout");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("revoked"));
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
+async fn logout_keeps_a_key_you_supplied() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        format!(r#"{{"token":"cspk_ci","endpoint":"{}"}}"#, env.server.uri()),
+    )
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "workspace_id": "ws_1", "principal": "api_key", "session_id": "key_ci" }),
+        ))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("logout");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("still works elsewhere"));
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
 async fn old_credentials_file_still_loads() {
     let env = Env::new().await;
     std::fs::write(

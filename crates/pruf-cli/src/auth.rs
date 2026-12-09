@@ -17,6 +17,10 @@ pub struct Credentials {
     pub endpoint: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
+    /// The key was created by `pruf login` (device flow), so `pruf logout`
+    /// revokes it. Keys you passed with `--api-key` are only forgotten.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_by_login: bool,
 }
 
 /// pruf's state directory: `$PRUF_HOME`, else `~/.pruf`.

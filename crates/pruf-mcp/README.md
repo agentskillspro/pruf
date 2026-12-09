@@ -1,11 +1,15 @@
 # pruf-mcp
 
-A Model Context Protocol server over stdio that lets an agent audit, trace, diagnose and compare its own skills. Add it to Claude Code with `claude mcp add pruf -- pruf mcp`.
+**Let Claude check its own skills while you work.**
 
-This crate is part of [pruf](https://github.com/agentskillspro/pruf). It finds out why a Claude Agent Skill doesn't fire, and fixes it. Most people want the CLI:
+An MCP server (stdio) that gives Claude four tools: audit a skill, explain why it didn't fire for a
+prompt and suggest a better description, trace it through Claude Code, and compare two versions.
 
 ```sh
-cargo install pruf        # or: npx @agentskillspro/pruf
+claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
-Docs: <https://pruf.agentskillspro.com/docs/>. License: MIT.
+Ships inside the `pruf` CLI (`pruf mcp`); this crate is the server library and a standalone
+`pruf-mcp` binary.
+
+Docs: <https://pruf.agentskillspro.com/docs/mcp-server/> · MIT

@@ -1,4 +1,4 @@
-//! `pruf login`: connect pruf to a AgentSkillsPro account (optional).
+//! `pruf login`: connect pruf to an AgentSkillsPro account (optional).
 
 use anstream::{eprintln, println};
 use anyhow::{Result, bail};
@@ -14,7 +14,7 @@ pub async fn run(api_key: Option<String>) -> Result<()> {
     if let Some(key) = key {
         let client = Client::new(&base, Some(key))?;
         let session = client.session().await?;
-        return save(&client, &session);
+        return save(&client, &session, false);
     }
 
     // Device flow: show a code, the user approves it in a browser anywhere.
@@ -39,7 +39,7 @@ pub async fn run(api_key: Option<String>) -> Result<()> {
                     .session()
                     .await
                     .unwrap_or_else(|_| serde_json::json!({ "workspace_id": grant.workspace_id }));
-                return save(&client, &session);
+                return save(&client, &session, true);
             }
             DevicePoll::Pending => {}
             DevicePoll::SlowDown => interval += Duration::from_secs(5),
@@ -49,10 +49,10 @@ pub async fn run(api_key: Option<String>) -> Result<()> {
     }
 }
 
-fn save(client: &Client, session: &serde_json::Value) -> Result<()> {
+fn save(client: &Client, session: &serde_json::Value, created_by_login: bool) -> Result<()> {
     let workspace = session["workspace_id"].as_str().map(String::from);
     let creds = client
-        .credentials(workspace.clone())
+        .credentials(workspace.clone(), created_by_login)
         .expect("client has a token");
     let path = auth::save_credentials(&creds)?;
     let who = session["email"]

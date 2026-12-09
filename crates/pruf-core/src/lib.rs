@@ -1,27 +1,22 @@
 //! # pruf-core
 //!
-//! Core library for Pruf - SKILL.md parsing, linting, and tracing.
+//! Tell developers whether their Claude Agent Skill will load and fire: the
+//! engine behind the `pruf` CLI, its WebAssembly playground and the
+//! AgentSkillsPro API.
 //!
-//! This crate provides the foundational functionality for skill validation:
-//! - SKILL.md parser (frontmatter + markdown)
-//! - Static linter with configurable rules
-//! - Token counting
-//! - Quality scoring
+//! ```no_run
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let skill = pruf_core::parse_skill(&std::fs::read_to_string("SKILL.md")?)?;
 //!
-//! ## Example
+//! // Will Claude load it, and how well does the description work?
+//! let lint = pruf_core::lint_skill(&skill, &pruf_core::LintConfig::default());
+//! println!("valid: {}, quality: {}/100", lint.valid, lint.quality_score);
 //!
-//! ```rust,ignore
-//! use pruf_core::{parse_skill, lint_skill, LintConfig};
-//!
-//! let content = std::fs::read_to_string("SKILL.md")?;
-//! let skill = parse_skill(&content)?;
-//!
-//! let config = LintConfig::default();
-//! let results = lint_skill(&skill, &config);
-//!
-//! for error in results.errors {
-//!     eprintln!("Error: {}", error);
-//! }
+//! // Will it fire for this prompt? If not, why, and what description would?
+//! let d = pruf_core::why_not(&skill, "review my pull request", &[]);
+//! println!("{:?}: {}", d.failure_mode, d.explanation);
+//! # Ok(())
+//! # }
 //! ```
 
 pub mod competition;

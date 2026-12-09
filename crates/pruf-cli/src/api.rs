@@ -365,11 +365,16 @@ impl Client {
     }
 
     /// The credentials this client would save.
-    pub fn credentials(&self, workspace_id: Option<String>) -> Option<Credentials> {
+    pub fn credentials(
+        &self,
+        workspace_id: Option<String>,
+        created_by_login: bool,
+    ) -> Option<Credentials> {
         Some(Credentials {
             token: self.token.clone()?,
             endpoint: self.base.clone(),
             workspace_id,
+            created_by_login,
         })
     }
 
@@ -498,6 +503,25 @@ impl Client {
             Ok(())
         } else {
             self.decode::<serde_json::Value>(res, "logout")
+                .await
+                .map(|_| ())
+        }
+    }
+
+    /// Revoke an API key in the caller's workspace.
+    pub async fn revoke_key(&self, id: &str) -> Result<(), ApiError> {
+        let path = format!("/v1/auth/keys/{}", urlencode(id));
+        let res = self
+            .send(
+                || self.request(reqwest::Method::DELETE, &path),
+                false,
+                &path,
+            )
+            .await?;
+        if res.status().is_success() {
+            Ok(())
+        } else {
+            self.decode::<serde_json::Value>(res, "key")
                 .await
                 .map(|_| ())
         }

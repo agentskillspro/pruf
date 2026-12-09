@@ -54,7 +54,7 @@ pub async fn run(o: Options) -> Result<()> {
 
     let client = Client::from_env()?;
     if !client.has_token() {
-        bail!("publishing needs a AgentSkillsPro account: run `pruf login` first");
+        bail!("publishing needs an AgentSkillsPro account: run `pruf login` first");
     }
 
     let bundle = registry::pack(&dir)?;

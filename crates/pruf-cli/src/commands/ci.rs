@@ -218,7 +218,7 @@ async fn run_cloud(
     let client = Client::from_env()?;
     if !client.has_token() {
         anyhow::bail!(
-            "cloud CI needs a AgentSkillsPro account: run `pruf login` or set PRUF_API_KEY"
+            "cloud CI needs an AgentSkillsPro account: run `pruf login` or set PRUF_API_KEY"
         );
     }
     client.require("pruf_ci").await?;

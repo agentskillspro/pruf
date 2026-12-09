@@ -1,11 +1,7 @@
 # pruf-wasm
 
-WebAssembly bindings for pruf-core, used by the in-browser playground at https://pruf.agentskillspro.com/playground/. Internal; not published.
+**Check a skill in the browser: will Claude load it, and would it fire for this prompt?**
 
-This crate is part of [pruf](https://github.com/agentskillspro/pruf). It finds out why a Claude Agent Skill doesn't fire, and fixes it. Most people want the CLI:
-
-```sh
-cargo install pruf        # or: npx @agentskillspro/pruf
-```
-
-Docs: <https://pruf.agentskillspro.com/docs/>. License: MIT.
+The pruf engine compiled to WebAssembly, powering the
+[playground](https://pruf.agentskillspro.com/playground/). Nothing leaves the browser.
+Internal to [pruf](https://github.com/agentskillspro/pruf); not published.
