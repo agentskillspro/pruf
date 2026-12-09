@@ -26,6 +26,12 @@ First public release.
 - MCP server tools `skill_audit`, `skill_diagnose`, `skill_trace`,
   `skill_compare`.
 - Static Linux binaries, `install.sh`, and `npx @claudeskillspro/pruf`.
+- Optional ClaudeSkillsPro commands on the `/v1` API: `search`,
+  `leaderboard` and `results` need no account; `install`/`update` put skills
+  in `~/.claude/skills` (or `--project`) after verifying their sha256;
+  `login` uses a device code (or `--api-key` / `PRUF_API_KEY`); `publish`
+  lints first and uploads a bundle; `ci --cloud` uploads skill contents and
+  reports like a local run.
 
 ### Changed
 - The crate is published as `pruf` (`cargo install pruf`).

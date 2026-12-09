@@ -1,124 +1,48 @@
-//! `pruf leaderboard` command
+//! `pruf leaderboard`: top skills by pruf quality (no account needed).
 
 use anstream::println;
-use anyhow::{Context, Result};
+use anyhow::Result;
 
-use crate::auth;
+use crate::api::Client;
 
-#[derive(serde::Deserialize)]
-struct LeaderboardEntry {
-    rank: u32,
-    name: String,
-    author: String,
-    trigger_rate: f64,
-    quality_score: f64,
-}
-
-pub async fn run(limit: usize, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
-
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/leaderboard", creds.endpoint);
-
-    let resp = client
-        .get(&url)
-        .bearer_auth(&creds.api_key)
-        .query(&[("limit", limit.to_string())])
-        .send()
-        .await
-        .context("Failed to connect to pruf.dev")?;
-
-    let status = resp.status();
-
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        anyhow::bail!("Authentication failed. Run `pruf login` to re-authenticate.");
-    }
-
-    if !status.is_success() {
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let msg = body
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Unknown error");
-        anyhow::bail!("Request failed (HTTP {}): {}", status.as_u16(), msg);
-    }
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .context("Failed to parse response from server")?;
+pub async fn run(limit: usize, vertical: Option<String>, json: bool) -> Result<()> {
+    let client = Client::from_env()?;
+    client.require("pruf_leaderboard").await?;
+    let board = client.leaderboard(limit, vertical.as_deref()).await?;
 
     if json {
-        println!("{}", serde_json::to_string_pretty(&body)?);
+        println!("{}", serde_json::to_string_pretty(&board)?);
         return Ok(());
     }
-
-    // Parse entries from the response (may be top-level array or nested)
-    let entries_val = if body.is_array() {
-        &body
-    } else {
-        body.get("data")
-            .or_else(|| body.get("skills"))
-            .unwrap_or(&body)
-    };
-
-    let entries: Vec<LeaderboardEntry> = serde_json::from_value(entries_val.clone())
-        .context("Failed to parse leaderboard entries")?;
-
-    if entries.is_empty() {
-        println!("No leaderboard data available.");
+    if board.entries.is_empty() {
+        println!("No skills ranked yet.");
         return Ok(());
     }
-
-    // Calculate column widths
-    let name_width = entries
+    let w = board
+        .entries
         .iter()
-        .map(|e| e.name.len())
+        .map(|e| e.slug.len())
         .max()
         .unwrap_or(5)
-        .max(5);
-    let author_width = entries
-        .iter()
-        .map(|e| e.author.len())
-        .max()
-        .unwrap_or(6)
-        .max(6);
-
-    // Header
+        .clamp(5, 32);
     println!(
-        " {:<4} \u{2502} {:<name_w$} \u{2502} {:<author_w$} \u{2502} {:>7} \u{2502} {:>7}",
-        "Rank",
-        "Skill",
-        "Author",
-        "Trigger",
-        "Quality",
-        name_w = name_width,
-        author_w = author_width,
+        "\x1b[2m{:>4}  {:<w$}  {:>7}  {:>4}  VERTICAL\x1b[0m",
+        "#", "SKILL", "QUALITY", "EVAL"
     );
-
-    // Separator
-    println!(
-        "\u{2500}{}\u{2500}\u{253c}\u{2500}{}\u{2500}\u{253c}\u{2500}{}\u{2500}\u{253c}\u{2500}{}\u{2500}\u{253c}\u{2500}{}",
-        "\u{2500}".repeat(4),
-        "\u{2500}".repeat(name_width),
-        "\u{2500}".repeat(author_width),
-        "\u{2500}".repeat(7),
-        "\u{2500}".repeat(7),
-    );
-
-    // Rows
-    for entry in &entries {
+    for e in &board.entries {
+        let eval = e
+            .eval_score
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "-".into());
+        let check = if e.verified {
+            " \x1b[32m✓\x1b[0m"
+        } else {
+            ""
+        };
         println!(
-            " {:<4} \u{2502} {:<name_w$} \u{2502} {:<author_w$} \u{2502} {:>6}% \u{2502} {:>7.0}",
-            entry.rank,
-            entry.name,
-            entry.author,
-            entry.trigger_rate as u32,
-            entry.quality_score,
-            name_w = name_width,
-            author_w = author_width,
+            "{:>4}  {:<w$}  {:>7}  {:>4}  {}{check}",
+            e.rank, e.slug, e.quality_score, eval, e.vertical
         );
     }
-
     Ok(())
 }

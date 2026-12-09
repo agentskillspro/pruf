@@ -6,7 +6,6 @@ use pruf_core::{LintConfig, parse_skill};
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::PathBuf;
 
-use crate::auth;
 use crate::commands::check;
 use crate::discover;
 
@@ -17,13 +16,12 @@ pub async fn run(
     harness_name: Option<String>,
     format: String,
     cloud: bool,
+    timeout: std::time::Duration,
 ) -> Result<bool> {
-    if cloud {
-        run_cloud(&path).await?;
-        return Ok(true);
-    }
-
     let github_fmt = format == "github";
+    if cloud {
+        return run_cloud(&path, threshold, harness_name, github_fmt, timeout).await;
+    }
 
     if !github_fmt {
         println!("Running CI audit on: {}", path.display());
@@ -206,109 +204,139 @@ fn gh_escape(s: &str) -> String {
         .replace('\n', "%0A")
 }
 
-/// Run CI in the cloud via pruf.dev API.
-async fn run_cloud(path: &std::path::Path) -> Result<()> {
-    let creds = auth::load_credentials()
-        .context("Not logged in. Run `pruf login` first to use cloud CI.")?;
+/// Run the checks on ClaudeSkillsPro: upload the SKILL.md files, poll the job,
+/// report like a local run.
+async fn run_cloud(
+    path: &std::path::Path,
+    threshold: u8,
+    harness: Option<String>,
+    github_fmt: bool,
+    timeout: std::time::Duration,
+) -> Result<bool> {
+    use crate::api::{CiJobRequest, Client, SkillInput};
 
-    let skills = discover::skill_files(path)?;
-    if skills.is_empty() {
-        println!("No SKILL.md files found");
-        return Ok(());
+    let client = Client::from_env()?;
+    if !client.has_token() {
+        anyhow::bail!(
+            "cloud CI needs a ClaudeSkillsPro account: run `pruf login` or set PRUF_API_KEY"
+        );
     }
+    client.require("pruf_ci").await?;
 
-    let skill_paths: Vec<String> = skills.iter().map(|p| p.display().to_string()).collect();
-
-    println!("Triggering cloud CI for {} skill(s)...", skill_paths.len());
-
-    let client = reqwest::Client::new();
-
-    // Trigger the CI job
-    let trigger_url = format!("{}/api/ci/trigger", creds.endpoint);
-    let payload = serde_json::json!({ "skill_paths": skill_paths });
-
-    let resp = client
-        .post(&trigger_url)
-        .bearer_auth(&creds.api_key)
-        .json(&payload)
-        .send()
-        .await
-        .context("Failed to connect to pruf.dev")?;
-
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-        anyhow::bail!("Authentication failed. Run `pruf login` to re-authenticate.");
+    let files = discover::skill_files(path)?;
+    if files.is_empty() {
+        println!("No SKILL.md files found in {}", path.display());
+        return Ok(true);
     }
+    let skills = files
+        .iter()
+        .map(|f| {
+            Ok(SkillInput {
+                path: discover::slash(f),
+                content: std::fs::read_to_string(f)
+                    .with_context(|| format!("couldn't read {}", f.display()))?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
 
-    if !resp.status().is_success() {
-        let status_code = resp.status().as_u16();
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let msg = body
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Unknown error");
-        anyhow::bail!("Cloud CI trigger failed (HTTP {}): {}", status_code, msg);
-    }
+    let created = client
+        .create_ci_job(&CiJobRequest {
+            skills,
+            threshold,
+            prompts: vec![],
+            harnesses: harness.into_iter().collect(),
+        })
+        .await?;
+    anstream::eprintln!("Cloud CI job {} ({})", created.job_id, client.base());
 
-    let trigger_body: serde_json::Value = resp
-        .json()
-        .await
-        .context("Failed to parse trigger response")?;
-
-    let job_id = trigger_body
-        .get("job_id")
-        .and_then(|v| v.as_str())
-        .context("Server did not return a job_id")?;
-
-    println!("Job started: {}", job_id);
-
-    // Poll for status every 5 seconds
-    let status_url = format!("{}/api/ci/{}/status", creds.endpoint, job_id);
-
-    loop {
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-
-        let resp = client
-            .get(&status_url)
-            .bearer_auth(&creds.api_key)
-            .send()
-            .await
-            .context("Failed to poll job status")?;
-
-        if !resp.status().is_success() {
-            anyhow::bail!("Failed to get job status (HTTP {})", resp.status().as_u16());
-        }
-
-        let status_body: serde_json::Value = resp
-            .json()
-            .await
-            .context("Failed to parse status response")?;
-
-        let state = status_body
-            .get("status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-
-        match state {
-            "completed" | "done" | "success" => {
-                println!();
-                println!("Cloud CI completed successfully!");
-                if let Some(results) = status_body.get("results") {
-                    println!("{}", serde_json::to_string_pretty(results)?);
-                }
-                return Ok(());
-            }
-            "failed" | "error" => {
-                println!();
-                let msg = status_body
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Unknown error");
-                anyhow::bail!("Cloud CI failed: {}", msg);
-            }
+    let deadline = std::time::Instant::now() + timeout;
+    let mut wait = std::time::Duration::from_secs(created.poll_after_secs.max(1));
+    let job = loop {
+        let job = client.ci_job(&created.job_id).await?;
+        match job.status.as_str() {
+            "completed" | "failed" => break job,
+            _ if std::time::Instant::now() >= deadline => anyhow::bail!(
+                "job {} didn't finish within {}s; check it later with the same command",
+                created.job_id,
+                timeout.as_secs()
+            ),
             _ => {
-                print!(".");
-                // Continue polling
+                tokio::time::sleep(wait).await;
+                wait = std::time::Duration::from_secs(job.poll_after_secs.max(1));
+            }
+        }
+    };
+    if job.status == "failed" {
+        anyhow::bail!(
+            "cloud CI job {} failed: {}",
+            job.job_id,
+            job.error.unwrap_or_default()
+        );
+    }
+
+    for r in &job.results {
+        let name = r.name.clone().unwrap_or_else(|| r.path.clone());
+        if github_fmt {
+            if let Some(e) = &r.parse_error {
+                println!(
+                    "::error file={},title=pruf parse error::{}",
+                    r.path,
+                    gh_escape(e)
+                );
+            }
+            if !r.passed && r.parse_error.is_none() {
+                println!(
+                    "::error file={},title=pruf::{}",
+                    r.path,
+                    gh_escape(&format!(
+                        "FAIL {name} (quality {} < {threshold}, tokens {})",
+                        r.quality_score, r.token_count
+                    ))
+                );
+            }
+            for e in &r.errors {
+                println!(
+                    "::error file={},title=pruf {}::{}",
+                    r.path,
+                    e.code,
+                    gh_escape(&e.message)
+                );
+            }
+            for w in &r.warnings {
+                println!(
+                    "::warning file={},title=pruf {}::{}",
+                    r.path,
+                    w.code,
+                    gh_escape(&w.message)
+                );
+            }
+        } else {
+            let status = if r.passed {
+                "\x1b[32mPASS\x1b[0m"
+            } else {
+                "\x1b[31mFAIL\x1b[0m"
+            };
+            println!(
+                "{status} {name} (score: {}, tokens: {})",
+                r.quality_score, r.token_count
+            );
+            if let Some(e) = &r.parse_error {
+                println!("  \x1b[31mERROR\x1b[0m [parse]: {e}");
+            }
+            for e in &r.errors {
+                println!("  \x1b[31mERROR\x1b[0m [{}]: {}", e.code, e.message);
+            }
+            for c in r.cells.iter().filter(|c| c.status != "ok") {
+                println!(
+                    "  \x1b[2m{} / {}: {}\x1b[0m",
+                    c.harness,
+                    c.model,
+                    c.reason.as_deref().unwrap_or("not run")
+                );
             }
         }
     }
+    Ok(job
+        .passed
+        .unwrap_or_else(|| job.results.iter().all(|r| r.passed)))
 }

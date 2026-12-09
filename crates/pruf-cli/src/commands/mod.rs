@@ -12,6 +12,7 @@ pub mod login;
 pub mod logout;
 pub mod mcp;
 pub mod publish;
+pub mod registry;
 pub mod results;
 pub mod search;
 pub mod trace;

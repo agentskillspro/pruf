@@ -1,109 +1,52 @@
-//! `pruf search` command
+//! `pruf search`: find skills on ClaudeSkillsPro (no account needed).
 
 use anstream::println;
-use anyhow::{Context, Result};
+use anyhow::Result;
 
-use crate::auth;
+use crate::api::Client;
 
 pub async fn run(query: String, json: bool, limit: usize) -> Result<()> {
-    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
-
-    let client = reqwest::Client::new();
-    let url = format!(
-        "{}/api/skills/search?q={}&limit={}",
-        creds.endpoint,
-        urlencoded(&query),
-        limit
-    );
-
-    let resp = client
-        .get(&url)
-        .bearer_auth(&creds.api_key)
-        .send()
-        .await
-        .context("Failed to connect to pruf.dev")?;
-
-    let status = resp.status();
-
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        anyhow::bail!("Authentication failed. Run `pruf login` to re-authenticate.");
-    }
-
-    if !status.is_success() {
-        let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let msg = body
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Unknown error");
-        anyhow::bail!("Search failed (HTTP {}): {}", status.as_u16(), msg);
-    }
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .context("Failed to parse search results")?;
+    let skills = Client::from_env()?.search(&query, limit).await?;
 
     if json {
-        println!("{}", serde_json::to_string_pretty(&body)?);
+        println!("{}", serde_json::to_string_pretty(&skills)?);
         return Ok(());
     }
-
-    // Display as a list
-    let skills = body
-        .get("skills")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-
     if skills.is_empty() {
-        println!("No skills found matching \"{}\"", query);
+        println!("No skills match \"{query}\".");
         return Ok(());
     }
 
-    println!("Search results for \"{}\":", query);
-    println!();
-
-    for skill in &skills {
-        let name = skill
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-        let author = skill.get("author").and_then(|v| v.as_str()).unwrap_or("-");
-        let description = skill
-            .get("description")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let score = skill
-            .get("quality_score")
-            .and_then(|v| v.as_f64())
-            .map(|s| format!("{:.0}", s))
-            .unwrap_or_else(|| "-".to_string());
-
-        println!("  \x1b[1m{}\x1b[0m by {} (score: {})", name, author, score);
-        if !description.is_empty() {
-            println!("    {}", description);
+    let w = skills
+        .iter()
+        .map(|s| s.slug.len())
+        .max()
+        .unwrap_or(4)
+        .clamp(4, 32);
+    println!(
+        "\x1b[2m{:<w$}  {:>7}  {:>6}  DESCRIPTION\x1b[0m",
+        "SKILL", "QUALITY", "PRICE"
+    );
+    for s in &skills {
+        let mut desc: String = s.description.chars().take(60).collect();
+        if s.description.chars().count() > 60 {
+            desc.push('…');
         }
+        let check = if s.verified {
+            " \x1b[32m✓\x1b[0m"
+        } else {
+            ""
+        };
+        println!(
+            "{:<w$}  {:>7}  {:>6}  {desc}{check}",
+            s.slug,
+            s.quality,
+            s.price()
+        );
     }
-
-    println!();
-    println!("{} result(s)", skills.len());
-
+    println!(
+        "\nInstall one with: \x1b[36mpruf install {}\x1b[0m",
+        skills[0].slug
+    );
     Ok(())
-}
-
-/// Simple percent-encoding for query parameters.
-fn urlencoded(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => out.push(ch),
-            ' ' => out.push('+'),
-            _ => {
-                for b in ch.to_string().as_bytes() {
-                    out.push_str(&format!("%{:02X}", b));
-                }
-            }
-        }
-    }
-    out
 }

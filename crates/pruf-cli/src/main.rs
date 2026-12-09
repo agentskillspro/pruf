@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod api;
 mod auth;
 mod commands;
 mod discover;
@@ -237,6 +238,10 @@ enum Commands {
         /// Run the checks on ClaudeSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
         cloud: bool,
+
+        /// With --cloud: seconds to wait for the job
+        #[arg(long, default_value = "900", requires = "cloud")]
+        timeout: u64,
     },
 
     /// Serve pruf's tools over MCP (stdio)
@@ -258,9 +263,29 @@ enum Commands {
 
     /// Publish a skill to the ClaudeSkillsPro marketplace
     Publish {
-        /// Path to skill directory or SKILL.md file
+        /// Skill directory or its SKILL.md
         #[arg(default_value = ".")]
         path: PathBuf,
+
+        /// Version to publish
+        #[arg(long, value_name = "VERSION", default_value = "1.0.0")]
+        skill_version: String,
+
+        /// Price in cents (0 = free)
+        #[arg(long, default_value = "0")]
+        price_cents: i64,
+
+        /// Industry vertical (legal, finance, healthcare, marketing, hr, general)
+        #[arg(long, default_value = "general")]
+        vertical: String,
+
+        /// Functional category
+        #[arg(long, default_value = "general")]
+        category: String,
+
+        /// Visible only to your workspace (Enterprise)
+        #[arg(long)]
+        private: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -272,6 +297,10 @@ enum Commands {
         /// Maximum number of entries to show
         #[arg(short, long, default_value = "20")]
         limit: usize,
+
+        /// Only this vertical or category
+        #[arg(long)]
+        vertical: Option<String>,
 
         /// Output as JSON
         #[arg(long)]
@@ -292,6 +321,10 @@ enum Commands {
     Install {
         /// Skill name to install
         name: String,
+
+        /// Install into this project's .claude/skills instead of ~/.claude/skills
+        #[arg(long)]
+        project: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -423,14 +456,50 @@ async fn run(command: Commands) -> Result<bool> {
             harness,
             format,
             cloud,
-        } => commands::ci::run(path, threshold, harness, format, cloud).await,
+            timeout,
+        } => {
+            commands::ci::run(
+                path,
+                threshold,
+                harness,
+                format,
+                cloud,
+                std::time::Duration::from_secs(timeout),
+            )
+            .await
+        }
         Commands::Mcp { port } => ok(commands::mcp::run(port).await),
         Commands::Login { api_key } => ok(commands::login::run(api_key).await),
         Commands::Logout => ok(commands::logout::run().await),
-        Commands::Publish { path, json } => ok(commands::publish::run(path, json).await),
-        Commands::Leaderboard { limit, json } => ok(commands::leaderboard::run(limit, json).await),
+        Commands::Publish {
+            path,
+            skill_version: version,
+            price_cents,
+            vertical,
+            category,
+            private,
+            json,
+        } => ok(commands::publish::run(commands::publish::Options {
+            path,
+            version,
+            price_cents,
+            vertical,
+            category,
+            private,
+            json,
+        })
+        .await),
+        Commands::Leaderboard {
+            limit,
+            vertical,
+            json,
+        } => ok(commands::leaderboard::run(limit, vertical, json).await),
         Commands::Results { skill, json } => ok(commands::results::run(skill, json).await),
-        Commands::Install { name, json } => ok(commands::install::run(name, json).await),
+        Commands::Install {
+            name,
+            project,
+            json,
+        } => ok(commands::install::run(name, project, json).await),
         Commands::Search { query, json, limit } => {
             ok(commands::search::run(query, json, limit).await)
         }

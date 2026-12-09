@@ -1,135 +1,118 @@
-//! `pruf publish` command
+//! `pruf publish`: publish a skill to the ClaudeSkillsPro marketplace.
+//!
+//! Lints locally first: a skill Claude won't load isn't published.
 
-use anstream::println;
-use anyhow::{Context, Result};
+use anstream::{eprintln, println};
+use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
-use std::process::Command;
 
-use crate::auth;
+use crate::api::{ApiError, Client, NewListing};
+use crate::commands::check::lint_file;
+use crate::commands::registry;
+use crate::discover;
 
-#[derive(serde::Serialize)]
-struct PublishPayload {
-    name: String,
-    description: String,
-    content: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    git_url: Option<String>,
+/// Largest bundle the marketplace accepts.
+const MAX_BUNDLE_BYTES: usize = 10 * 1024 * 1024;
+
+pub struct Options {
+    pub path: PathBuf,
+    pub version: String,
+    pub price_cents: i64,
+    pub vertical: String,
+    pub category: String,
+    pub private: bool,
+    pub json: bool,
 }
 
-/// Try to extract the remote origin URL from the git repo containing `path`.
-fn git_remote_url(path: &std::path::Path) -> Option<String> {
-    let dir = if path.is_dir() { path } else { path.parent()? };
-    let output = Command::new("git")
-        .args(["remote", "get-url", "origin"])
-        .current_dir(dir)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if url.is_empty() { None } else { Some(url) }
-    } else {
-        None
-    }
-}
+pub async fn run(o: Options) -> Result<()> {
+    let skill_md = discover::skill_file(o.path.clone())?;
+    let dir = skill_md
+        .parent()
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from("."));
 
-/// Parse a SKILL.md file, extracting name (first H1) and description (first paragraph).
-fn parse_skill_md(content: &str) -> (String, String) {
-    let mut name = String::new();
-    let mut description = String::new();
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if name.is_empty()
-            && let Some(h1) = trimmed.strip_prefix("# ")
-        {
-            name = h1.trim().to_string();
-            continue;
-        }
-        if !name.is_empty() && description.is_empty() && !trimmed.is_empty() {
-            description = trimmed.to_string();
-        }
-        if !name.is_empty() && !description.is_empty() {
-            break;
-        }
-    }
-
-    if name.is_empty() {
-        name = "unnamed-skill".to_string();
-    }
-    (name, description)
-}
-
-pub async fn run(path: PathBuf, json: bool) -> Result<()> {
-    let creds = auth::load_credentials().context("Not logged in. Run `pruf login` first.")?;
-
-    // Resolve the SKILL.md file
-    let skill_path = if path.is_dir() {
-        path.join("SKILL.md")
-    } else {
-        path.clone()
+    let report = lint_file(&skill_md, &pruf_core::LintConfig::default());
+    let Some(lint) = &report.lint else {
+        bail!(
+            "{} doesn't parse: {}",
+            skill_md.display(),
+            report.parse_error.unwrap_or_default()
+        );
     };
+    if !lint.valid {
+        for e in &lint.errors {
+            eprintln!("  \x1b[31mERROR\x1b[0m [{}]: {}", e.code, e.message);
+        }
+        bail!(
+            "fix the errors above before publishing (pruf check {})",
+            skill_md.display()
+        );
+    }
+    let content = std::fs::read_to_string(&skill_md)?;
+    let skill = pruf_core::parse_skill(&content)?;
 
-    let content = std::fs::read_to_string(&skill_path)
-        .with_context(|| format!("Could not read {}", skill_path.display()))?;
+    let client = Client::from_env()?;
+    if !client.has_token() {
+        bail!("publishing needs a ClaudeSkillsPro account: run `pruf login` first");
+    }
 
-    let (name, description) = parse_skill_md(&content);
-    let git_url = git_remote_url(&skill_path);
+    let bundle = registry::pack(&dir)?;
+    anyhow::ensure!(
+        bundle.len() <= MAX_BUNDLE_BYTES,
+        "the skill folder is {} MB compressed; the limit is {} MB",
+        bundle.len() / (1024 * 1024),
+        MAX_BUNDLE_BYTES / (1024 * 1024)
+    );
 
-    let payload = PublishPayload {
-        name: name.clone(),
-        description,
-        content,
-        git_url,
+    let listing = NewListing {
+        slug: skill.name.clone(),
+        name: skill.name.clone(),
+        description: skill.description.clone().unwrap_or_default(),
+        vertical: o.vertical,
+        category: o.category,
+        price_cents: o.price_cents,
+        version: o.version,
+        private: o.private,
     };
-
-    let client = reqwest::Client::new();
-    let url = format!("{}/api/skills", creds.endpoint);
-
-    let resp = client
-        .post(&url)
-        .bearer_auth(&creds.api_key)
-        .json(&payload)
-        .send()
-        .await
-        .context("Failed to connect to pruf.dev")?;
-
-    let status = resp.status();
-
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        anyhow::bail!("Authentication failed. Run `pruf login` to re-authenticate.");
+    match client.create_listing(&listing).await {
+        Ok(_) => {}
+        Err(ApiError::Conflict(msg)) => bail!(
+            "`{}` is already on ClaudeSkillsPro ({msg}). Rename the skill, or publish new \
+             versions from the console.",
+            listing.slug
+        ),
+        Err(e) => return Err(e.into()),
     }
 
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .context("Failed to parse response from server")?;
-
-    if !status.is_success() {
-        let msg = body
-            .get("error")
-            .and_then(|v| v.as_str())
-            .or_else(|| body.get("message").and_then(|v| v.as_str()))
-            .unwrap_or("Unknown error");
-        anyhow::bail!("Publish failed (HTTP {}): {}", status.as_u16(), msg);
+    let upload = client.bundle_upload_url(&listing.slug).await?;
+    if let Some(max) = upload.max_bytes {
+        anyhow::ensure!(
+            bundle.len() as u64 <= max,
+            "bundle exceeds the server's {max}-byte limit"
+        );
     }
+    client
+        .put_bundle(&upload.upload_url, bundle)
+        .await
+        .context("uploading the bundle failed")?;
+    let confirmed = client.confirm_bundle(&listing.slug).await?;
 
-    if json {
-        println!("{}", serde_json::to_string_pretty(&body)?);
+    if o.json {
+        println!("{}", serde_json::to_string_pretty(&confirmed)?);
     } else {
-        let skill_url = body
-            .get("url")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .or_else(|| {
-                body.get("slug")
-                    .and_then(|v| v.as_str())
-                    .map(|s| format!("{}/skills/{}", creds.endpoint, s))
-            })
-            .unwrap_or_else(|| format!("{}/skills/{}", creds.endpoint, name));
-
-        println!("Published successfully!");
-        println!("  {}", skill_url);
+        println!(
+            "\x1b[32m✓\x1b[0m Published {} {} (quality {}/100, scan: {})",
+            confirmed.slug, confirmed.version, lint.quality_score, confirmed.scan
+        );
+        println!(
+            "  https://www.claudeskillspro.com/skills/{}",
+            confirmed.slug
+        );
+        println!(
+            "  Anyone can now run: \x1b[36mpruf install {}\x1b[0m",
+            confirmed.slug
+        );
     }
-
     Ok(())
 }
