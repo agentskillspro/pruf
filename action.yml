@@ -12,11 +12,15 @@ inputs:
   threshold:
     description: Minimum quality score (0-100) for a skill to pass.
     default: "70"
+  # The default is the pruf release this copy of the action shipped with, so
+  # pinning the action (@v0.1.0, @<sha>) also pins the CLI it runs. Release
+  # preflight fails if it differs from the crate version being tagged.
   version:
     description: >
-      pruf version from npm (e.g. 0.1.0), "latest", or "source" to build this
+      pruf version from npm. Defaults to the version released with this
+      action; "latest" for the newest on npm, or "source" to build this
       checkout of the action with cargo.
-    default: latest
+    default: "0.1.0"
   allow-empty:
     description: Pass when no SKILL.md files are found under path (by default that fails the job).
     default: "false"

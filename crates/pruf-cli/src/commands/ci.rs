@@ -473,8 +473,8 @@ fn upload_input(file: &Path, root: &Path) -> Result<crate::api::SkillInput, Reje
     }
     let content = std::fs::read_to_string(&real)
         .map_err(|e| Rejected::NotASkill(format!("couldn't read it: {e}")))?;
-    let skill =
-        parse_skill(&content).map_err(|e| Rejected::NotASkill(format!("not uploaded: {e}")))?;
+    let skill = pruf_core::parse_skill(&content)
+        .map_err(|e| Rejected::NotASkill(format!("not uploaded: {e}")))?;
     if !skill.frontmatter.present {
         return Err(Rejected::NotASkill(
             "not uploaded: no YAML frontmatter, so this isn't a SKILL.md".into(),

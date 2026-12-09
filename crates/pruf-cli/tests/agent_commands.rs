@@ -176,6 +176,10 @@ fn compare_runs_both_versions() {
         "--json",
     ]));
     assert!(v.get("recommendation").is_some(), "{v}");
+    // Same engine and units as the MCP tool: rates are fractions.
+    assert_eq!(v["v1"]["runs"], 2, "{v}");
+    assert_eq!(v["v1"]["trigger_rate"], 0.5, "{v}");
+    assert_eq!(v["comparison"]["trigger_rate_delta"], -0.5, "{v}");
 }
 
 #[test]
