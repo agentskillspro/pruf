@@ -47,6 +47,14 @@ pub enum HarnessType {
     Droid,
 }
 
+impl HarnessType {
+    /// Whether this adapter observes the agent actually invoking the skill.
+    /// The others only observe that the agent produced an answer.
+    pub fn measures_invocation(self) -> bool {
+        matches!(self, HarnessType::ClaudeCode)
+    }
+}
+
 impl std::fmt::Display for HarnessType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

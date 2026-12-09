@@ -1,235 +1,173 @@
-# pruf — does your Claude skill actually fire?
+# pruf
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Website](https://img.shields.io/badge/site-pruf.claudeskillspro.com-blue)](https://pruf.claudeskillspro.com)
-[![Docs](https://img.shields.io/badge/docs-ClaudeSkillPro-blue)](https://pruf.claudeskillspro.com)
+**Find out why your Claude skill doesn't fire, and fix it before your users notice.**
 
-**pruf is an open-source tool that validates whether a Claude Agent Skill (`SKILL.md`) will actually fire** — it lints the skill definition, traces why a skill did or didn't activate for a given prompt, and diagnoses trigger problems. It runs **offline, with no account required**.
+[![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
+[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
+[![CI](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-If you've ever asked *"why isn't my skill triggering?"*, pruf is the agent skill linter and trace tool that answers it. Point it at a `SKILL.md`, give it a prompt, and it shows you the decision tree: whether the trigger matched, where the description falls short, and how to fix it. Works with Claude Code, Cursor, Codex, Aider, Opencode, and Droid — locally, from the command line, or as an [MCP](https://modelcontextprotocol.io) server.
+Run it in any project. No install, no account, no network:
 
-```bash
-npx @claudeskillspro/pruf why-not ./skills/review/SKILL.md "look at my code"
+```sh
+npx @agentskillspro/pruf
 ```
 
-## Why skill validation matters
+![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/doctor.png)
 
-Agent Skills extend AI coding agents with reusable capabilities, but most skills are written blind. Authors have no reliable way to know whether a skill actually triggers, how it behaves across different prompts, or why it silently fails. A skill that never fires is dead weight — and the failure is invisible until you go looking for it.
+pruf finds every skill Claude Code would load (`.claude/skills/` and
+`~/.claude/skills/`). It reports:
 
-pruf gives you the missing feedback loop for `SKILL.md` files: static linting, execution tracing, failure diagnosis, version comparison, and benchmarking — all from the CLI, all offline.
+- skills that won't load at all;
+- descriptions Claude can't match prompts against;
+- pairs of skills that compete for the same prompts.
 
-## Quickstart
+It ends with the next command to run.
 
-Run it instantly with `npx` (downloads the prebuilt binary for your platform, no Rust toolchain needed):
+## Install
 
-```bash
-# Lint a skill definition
-npx @claudeskillspro/pruf check ./skills/review/SKILL.md
-
-# Find out why a skill didn't fire for a prompt
-npx @claudeskillspro/pruf why-not ./skills/review/SKILL.md "look at my code"
+```sh
+npx @agentskillspro/pruf                 # run without installing
+cargo install pruf                        # from crates.io
+curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/install.sh | sh
 ```
 
-Or install the native CLI from crates.io:
+Prebuilt binaries for Linux (static), macOS and Windows are on the
+[releases page](https://github.com/agentskillspro/pruf/releases).
 
-```bash
-cargo install pruf-cli
-# then:
-pruf check ./skills/review/SKILL.md
+## What do you need?
+
+### "My skill doesn't trigger"
+
+```sh
+pruf why-not .claude/skills/code-review "save my changes"
 ```
 
-## Key features
+![pruf why-not output: the code-review skill probably won't fire for "save my changes", overlap 0.00 against a 0.60 threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
 
-- **Static lint** — catch missing frontmatter fields, token-budget violations, empty sections, and structural issues in `SKILL.md` before you ship.
-- **Execution tracing** — see the full decision tree: trigger matching, context injection, token usage, and output.
-- **Trigger diagnosis (`why-not`)** — understand exactly why a skill did *not* fire for a prompt, with a semantic-overlap score and a suggested description rewrite.
-- **Version comparison** — benchmark two skill versions side by side on trigger rate, quality, latency, and token cost.
-- **Benchmarking** — profile a skill across prompts, models, and competing skills.
-- **MCP server** — expose skill validation as tools over the Model Context Protocol for AI-powered IDEs and editors.
-- **CI-friendly** — enforce quality thresholds with exit codes and GitHub Actions output; every command emits machine-readable output (`check`/`lint`/`ci` via `--format`, other commands via `--json`).
-- **Offline, no account** — the core linting, tracing, and diagnosis run entirely on your machine.
+You get:
 
-## The confidence stack
+- a verdict;
+- how closely the prompt matches the skill's description;
+- the reason it won't fire;
+- a rewritten description that would match.
 
-pruf answers one question — *does the skill fire?* — as part of a family of open-source tools from [ClaudeSkillPro](https://www.claudeskillspro.com) that together tell you whether an Agent Skill is worth trusting:
+Add `--all` to see which of your other skills claims the prompt instead. This
+works offline: it scores the text Claude matches against, so it's instant and
+free.
 
-| Question | Tool | |
-|---|---|---|
-| Does the skill fire? | **[pruf](https://pruf.claudeskillspro.com)** | validation & tracing for `SKILL.md` |
-| Is it safe? Can I self-host? | **[kungfu](https://kungfu.claudeskillspro.com)** | security scanning + private skills server |
-| Which model should run it? | **[serum](https://serum.claudeskillspro.com)** | behavioral LLM testing & AQ scoring |
-| Does it produce good output? | **[ClaudeSkillPro](https://www.claudeskillspro.com/benchmarks)** | curated skill evals & benchmarks |
+### "Are my skills fighting each other?"
 
-## Usage
+`pruf` (or `pruf doctor`) lists pairs of skills whose descriptions overlap
+enough that Claude may load the wrong one. Make each description name a
+distinct task, then run it again.
 
-### Lint a skill
+### "Will Claude even load it?"
 
-```bash
-$ pruf check ./skills/review/SKILL.md
-
-PASS code-review (./skills/review/SKILL.md)
-  Tokens: 1250 | Quality: 92/100
-
-FAIL git-commit (./skills/commit/SKILL.md)
-  Tokens: 3500 | Quality: 45/100
-  ERROR [E001]: Token count 3500 exceeds maximum 3000
-  WARN  [W002]: Missing author field
+```sh
+pruf check .claude/skills/my-skill
 ```
 
-### Trace execution
+Every rule comes from the
+[Agent Skills spec](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview):
 
-```bash
-$ pruf trace ./skills/review/SKILL.md "review this PR"
+- frontmatter is present with a `name` and a `description`;
+- the name is lowercase-hyphenated and at most 64 characters;
+- the description is at most 1,024 characters, has no XML, and says *when* to use the skill;
+- the body is under about 5k tokens.
 
-Trace: code-review
-  Step 1: trigger_match ........... PASS  (keyword "review" matched)
-  Step 2: context_injection ....... PASS  (3 files injected)
-  Step 3: token_budget ............ PASS  (1250 / 10000 tokens)
-  Step 4: execution ............... PASS  (latency: 1.2s)
+There are 16 rules in total; see [what each code means](https://pruf.agentskillspro.com/lint/).
 
-  Triggered: true
-  Tokens: 1250
-  Latency: 1.2s
+### "Stop broken skills reaching main"
+
+```yaml
+# .github/workflows/skills.yml
+name: Skills
+on: [pull_request]
+jobs:
+  pruf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx -y @agentskillspro/pruf ci . --format github --threshold 80
 ```
 
-### Diagnose why a skill didn't fire
+Failing skills show up as annotations on the pull request, and the job exits
+non-zero. See [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
 
-```bash
-$ pruf why-not ./skills/review/SKILL.md "look at my code"
+### "Does it actually fire in Claude Code?"
 
-Diagnosis for ./skills/review/SKILL.md
-
-  Failure Mode: description_mismatch
-  Explanation: The skill description focuses on "code review" but the prompt
-               asks to "look at code" without using the word "review".
-
-  Semantic Overlap Score: 0.42 (threshold: 0.60)
-
-  Suggested Rewrite:
-    - Current: "Review code for best practices and bugs"
-    + Suggested: "Examine, look at, or review code for issues and improvements"
+```sh
+pruf trace .claude/skills/code-review "review the diff on my branch"
+pruf bench .claude/skills/git-commit --prompts prompts.txt --iterations 3
 ```
 
-### Compare two versions
+These need the `claude` CLI and use your Claude account. pruf installs the
+skill in a scratch project and runs Claude Code with only the Skill tool
+enabled, so nothing can touch your files. It then reports:
 
-```bash
-$ pruf compare ./v1/SKILL.md ./v2/SKILL.md
+- whether Claude Code loaded the skill;
+- whether Claude chose it, or another skill;
+- the trigger rate across prompts and models.
 
-Comparing v1 vs v2
+`bench --compete-with` installs rival skills next to yours to see which one
+wins. Other agents (`--agent cursor|codex|opencode|aider|droid`) are
+experimental: pruf can see that they answered, but not whether they used the
+skill.
 
-             |    v1    |    v2    |  Delta
--------------+----------+----------+---------
-Trigger Rate |   78%    |   91%    |  +13%
-Quality      |   85     |   89     |  +4
-Latency p50  |  1.2s    |  1.4s    |  +0.2s
-Token Cost   |  1250    |  1180    |  -70
+### "Let Claude check its own skills"
 
-Recommendation: v2
+```sh
+claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
-### Run in CI
+This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
+`skill_compare` tools. There's also a [skill](skill/SKILL.md) you can drop
+into `.claude/skills/pruf/`.
 
-```bash
-$ pruf ci --threshold 80 --format github
+### "Share or install skills" (optional AgentSkillsPro account)
 
-::notice file=skills/review/SKILL.md::PASS code-review (quality: 92)
-::error file=skills/commit/SKILL.md::FAIL git-commit (quality: 45, below threshold 80)
+```sh
+pruf search "code review"         # no account needed
+pruf install code-review
+pruf login                        # only for publishing and cloud CI
+pruf publish .claude/skills/my-skill
 ```
 
-## Commands
+Everything above works without an account. Logging in to
+[AgentSkillsPro](https://www.agentskillspro.com) adds publishing, trigger-rate
+results and leaderboards, and running CI in the cloud. See
+[Cloud](https://pruf.agentskillspro.com/docs/cloud/).
 
-| Command | Description |
-|---------|-------------|
-| `pruf check [path]` | Static lint `SKILL.md` files (alias: `pruf lint`) |
-| `pruf trace <skill> "<prompt>"` | Trace skill execution against a prompt |
-| `pruf why-not <skill> "<prompt>"` | Diagnose why a skill did not fire |
-| `pruf compare <v1> <v2>` | Benchmark two skill versions side by side |
-| `pruf bench <skill>` | Performance profiling across prompts, models, and competitors |
-| `pruf improve <skill>` | Auto-improve a skill using LLM-powered rewriting |
-| `pruf ci [path]` | CI/CD audit with thresholds and exit codes |
-| `pruf mcp` | Start the MCP server for IDE integration |
-| `pruf search "<query>"` | Search community skills on ClaudeSkillPro |
-| `pruf install <name>` | Install a skill from the ClaudeSkillPro registry |
-| `pruf publish [path]` | Publish a skill to ClaudeSkillPro for matrix testing |
-| `pruf leaderboard` | View skill and author rankings |
+## Docs
 
-All commands emit machine-readable output: `check`, `lint`, and `ci` via `--format json` (`ci` also supports `--format github`); `trace`, `why-not`, `compare`, `bench`, and `improve` via `--json`. Use `-v` / `--verbose` for debug logging.
+- [Your first 60 seconds](https://pruf.agentskillspro.com/docs/getting-started/)
+- [CLI reference](https://pruf.agentskillspro.com/docs/cli-reference/)
+- [Lint codes](https://pruf.agentskillspro.com/lint/)
+- [MCP server](https://pruf.agentskillspro.com/docs/mcp-server/)
+- [Architecture](https://pruf.agentskillspro.com/docs/architecture/)
+- [Playground](https://pruf.agentskillspro.com/playground/): lint a skill in your browser
 
-## MCP server
+## Development
 
-pruf ships an MCP (Model Context Protocol) server that exposes skill validation as tools for AI-powered IDEs and editors.
-
-```bash
-pruf mcp --port 3333
+```sh
+cargo test --workspace          # unit, CLI, snapshot, MCP and fake-agent tests
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-| Tool | Description |
-|------|-------------|
-| `skill/audit` | Static lint and runtime smoke test a `SKILL.md` |
-| `skill/trace` | Trace skill execution and capture the decision tree |
-| `skill/diagnose` | Explain why a skill did not fire |
-| `skill/compare` | Benchmark two skill versions |
+Rust 1.88+. The workspace has these crates:
 
-To register in Claude Desktop or VS Code, add to your MCP settings:
+- `pruf`: the CLI
+- `pruf-core`: parsing, lint rules and diagnosis
+- `pruf-harness`: agent adapters
+- `pruf-mcp`: the MCP server
+- `pruf-wasm`: the playground
 
-```json
-{
-  "mcpServers": {
-    "pruf": {
-      "command": "pruf",
-      "args": ["mcp"]
-    }
-  }
-}
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-See the [MCP server documentation](https://pruf.claudeskillspro.com/mcp-server/) for full setup.
+pruf is part of [AgentSkillsPro](https://www.agentskillspro.com), alongside:
 
-## Who it's for
+- [kungfu](https://kungfu.agentskillspro.com): skill security scanning;
+- [serum](https://serum.agentskillspro.com): model behaviour testing.
 
-- **Skill authors & agent developers** — stop guessing whether your `SKILL.md` will trigger. Lint it, trace it against real prompts, and see the exact word that broke the match before you publish.
-- **Teams shipping AI agents** — wire `pruf ci` into your pipeline so a skill that stops firing fails the build instead of silently degrading in production.
-- **Enterprises standardizing on Agent Skills** — validate every skill offline, with no data leaving your machine and no account required, then optionally run cloud matrix testing across harnesses and models when you need broader coverage.
-
-## Cloud (optional)
-
-The local CLI is fully offline. [ClaudeSkillPro](https://pruf.claudeskillspro.com) adds matrix testing across multiple harnesses and models, a skill registry, and a leaderboard via `pruf login`, `pruf search`, `pruf install`, `pruf publish`, and `pruf results`. None of it is required to lint, trace, or diagnose a skill.
-
-## Architecture
-
-```
-crates/
-  pruf-core/       Core library: parser, linter, tracer, scorer, rewriter
-  pruf-cli/        CLI binary (the `pruf` command)
-  pruf-mcp/        MCP server (JSON-RPC over stdio)
-  pruf-harness/    Agent harness adapters (Claude Code, Codex, Cursor, Aider, Opencode, Droid)
-  pruf-corpus/     Test corpus generation for benchmarking
-  pruf-wasm/       WebAssembly bindings powering the in-browser playground
-skill/             The /pruf skill for Claude Code (pruf validates itself)
-```
-
-The workspace is a standard Cargo workspace. `pruf-cli` depends on the other crates; `pruf-core` has no internal dependencies and can be used as a standalone library. See the [architecture docs](https://pruf.claudeskillspro.com/architecture/) for data flow and extension points.
-
-## Contributing
-
-Requires Rust 1.85+ (edition 2024).
-
-```bash
-cargo build --workspace       # build
-cargo test --workspace        # test
-cargo clippy --workspace -- -D warnings   # lint
-cargo fmt --all               # format
-```
-
-## Links
-
-- **Website & docs:** https://pruf.claudeskillspro.com
-- **Marketplace:** https://www.claudeskillspro.com
-- **Sibling tools:** [kungfu](https://kungfu.claudeskillspro.com) · [serum](https://serum.claudeskillspro.com)
-- **Source:** https://github.com/claudeskillspro/pruf
-- **crates.io:** https://crates.io/crates/pruf-cli
-- **npm:** https://www.npmjs.com/package/@claudeskillspro/pruf
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT licensed.

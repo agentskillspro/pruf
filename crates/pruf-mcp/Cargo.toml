@@ -2,9 +2,13 @@
 name = "pruf-mcp"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme = "README.md"
 description = "MCP server for Pruf - exposes skill validation tools via Model Context Protocol"
 keywords = ["mcp", "ai", "skills", "server"]
 categories = ["development-tools"]

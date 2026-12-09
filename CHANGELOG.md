@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to pruf are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0]
+
+First public release.
+
+### Added
+- `pruf` with no arguments (or `pruf doctor`): health-checks every skill
+  Claude Code would load from `.claude/skills/` and `~/.claude/skills/`,
+  flags skills that compete for the same prompts, and suggests next steps.
+- Lint rules from the Agent Skills spec: E005 missing frontmatter or `name`,
+  E006 invalid `name`, E007 description over 1,024 chars or containing XML,
+  W007 description doesn't say when to use the skill, W008 body over 5k
+  tokens, W009 reserved word in `name`.
+- `why-not` verdicts, `--all` to find the installed skill that claims a
+  prompt, and accepting a skill directory as well as its `SKILL.md`.
+- `trace`, `bench`, `compare` and `improve` measure real skill invocation in
+  Claude Code (skill installed in a scratch project, only the Skill tool
+  enabled). `bench --compete-with` installs rival skills for real.
+- MCP server tools `skill_audit`, `skill_diagnose`, `skill_trace`,
+  `skill_compare`.
+- Static Linux binaries, `install.sh`, and `npx @agentskillspro/pruf`.
+- Optional AgentSkillsPro commands on the `/v1` API: `search`,
+  `leaderboard` and `results` need no account; `install`/`update` put skills
+  in `~/.claude/skills` (or `--project`) after verifying their sha256;
+  `login` uses a device code (or `--api-key` / `PRUF_API_KEY`); `publish`
+  lints first and uploads a bundle; `ci --cloud` uploads skill contents and
+  reports like a local run, including measured agent trigger rates when
+  the server runs agents. An interrupted `publish` of your own skill resumes.
+  `logout` revokes the key `login` created, but never a key you supplied.
+- Same lint results whichever line endings a SKILL.md uses.
+
+### Changed
+- The crate is published as `pruf` (`cargo install pruf`).
+- W002 (missing `author`) is opt-in; `author` isn't part of the spec.
+- `check --format json` prints one JSON array.
+- Output has no colour when piped or when `NO_COLOR` is set.
+
+### Fixed
+- `check .` now finds skills in `.claude/skills/` (hidden directories were
+  skipped).
+- `check` on a missing path is an error instead of "no skills found".
+- One unparsable `SKILL.md` no longer aborts a directory scan.
+- The MCP server no longer writes logs to stdout, replies to notifications,
+  or advertises tool names the Claude API rejects.
+
+[Unreleased]: https://github.com/agentskillspro/pruf/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/agentskillspro/pruf/releases/tag/v0.1.0

@@ -2,12 +2,17 @@
 name = "pruf-corpus"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme = "README.md"
 description = "Test corpus generation for Pruf - creates test prompts for skill validation"
 keywords = ["ai", "skills", "testing", "corpus"]
-categories = ["development-tools", "testing"]
+categories = ["development-tools::testing"]
+publish = false
 
 [dependencies]
 pruf-core.workspace = true

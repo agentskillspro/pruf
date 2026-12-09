@@ -12,14 +12,15 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 authors = ["Pruf Contributors"]
-repository = "https://github.com/claudeskillspro/pruf"
-homepage = "https://pruf.claudeskillspro.com"
-documentation = "https://pruf.claudeskillspro.com"
+repository = "https://github.com/agentskillspro/pruf"
+homepage = "https://pruf.agentskillspro.com"
+documentation = "https://pruf.agentskillspro.com"
 description = "Skill validation and debugging tool for AI agent skills"
 keywords = ["ai", "agents", "skills", "mcp", "validation"]
-categories = ["development-tools", "testing"]
+categories = ["development-tools", "command-line-utilities"]
 
 [workspace.dependencies]
 # Core dependencies
@@ -42,9 +43,10 @@ pulldown-cmark = "0.12"
 yaml-rust2 = "0.9"
 regex = "1.11"
 tiktoken-rs = "0.6"
+walkdir = "2.5"
 
 # HTTP
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Testing
 dirs = "6.0"
@@ -57,3 +59,12 @@ pruf-core = { path = "crates/pruf-core", version = "0.1.0" }
 pruf-harness = { path = "crates/pruf-harness", version = "0.1.0" }
 pruf-corpus = { path = "crates/pruf-corpus", version = "0.1.0" }
 pruf-mcp = { path = "crates/pruf-mcp", version = "0.1.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# wasm-bindgen needs the target_features section that `strip` removes.
+[profile.release.package.pruf-wasm]
+strip = false

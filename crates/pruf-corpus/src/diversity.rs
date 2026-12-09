@@ -177,7 +177,11 @@ mod tests {
                 make_prompt("/review my code please", PromptCategory::Explicit, true),
             ],
             implicit_triggers: vec![
-                make_prompt("can you look at this pull request", PromptCategory::Implicit, true),
+                make_prompt(
+                    "can you look at this pull request",
+                    PromptCategory::Implicit,
+                    true,
+                ),
                 make_prompt("check my code for bugs", PromptCategory::Implicit, true),
             ],
             negative_triggers: vec![
@@ -186,15 +190,27 @@ mod tests {
             ],
             edge_cases: vec![
                 make_prompt("", PromptCategory::EdgeCase, false),
-                make_prompt("review review review review", PromptCategory::EdgeCase, true),
+                make_prompt(
+                    "review review review review",
+                    PromptCategory::EdgeCase,
+                    true,
+                ),
             ],
             boundary_prompts: vec![],
         };
 
         let report = score_diversity(&corpus);
         assert_eq!(report.total_prompts, 8);
-        assert!(report.diversity_score > 0.5, "balanced corpus should score > 0.5, got {}", report.diversity_score);
-        assert!(report.gaps.is_empty(), "balanced corpus should have no gaps, got {:?}", report.gaps);
+        assert!(
+            report.diversity_score > 0.5,
+            "balanced corpus should score > 0.5, got {}",
+            report.diversity_score
+        );
+        assert!(
+            report.gaps.is_empty(),
+            "balanced corpus should have no gaps, got {:?}",
+            report.gaps
+        );
     }
 
     #[test]
@@ -215,7 +231,11 @@ mod tests {
 
         let report = score_diversity(&corpus);
         assert_eq!(report.total_prompts, 4);
-        assert!(report.diversity_score < 0.5, "single-category corpus should score < 0.5, got {}", report.diversity_score);
+        assert!(
+            report.diversity_score < 0.5,
+            "single-category corpus should score < 0.5, got {}",
+            report.diversity_score
+        );
         assert!(report.gaps.iter().any(|g| g.contains("implicit")));
         assert!(report.gaps.iter().any(|g| g.contains("negative")));
         assert!(report.gaps.iter().any(|g| g.contains("edge_case")));

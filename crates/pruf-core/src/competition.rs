@@ -57,7 +57,9 @@ impl SkillArena {
 
     /// Build a prompt that lists all skills and asks which one to invoke.
     pub fn build_arena_prompt(&self, user_prompt: &str) -> String {
-        let mut prompt = String::from("You are a skill router. Given the following skills and a user prompt, decide which skill to invoke.\n\n");
+        let mut prompt = String::from(
+            "You are a skill router. Given the following skills and a user prompt, decide which skill to invoke.\n\n",
+        );
         prompt.push_str("## Available Skills\n\n");
 
         // Add target skill
@@ -71,9 +73,7 @@ impl SkillArena {
         prompt.push_str("## User Prompt\n\n");
         prompt.push_str(user_prompt);
         prompt.push_str("\n\n## Instructions\n\n");
-        prompt.push_str(
-            "Which skill would you invoke? Respond with /skill-name or 'none'.",
-        );
+        prompt.push_str("Which skill would you invoke? Respond with /skill-name or 'none'.");
 
         prompt
     }
@@ -285,7 +285,8 @@ Runs tests and reports results.
         assert_eq!(arena.target.name, "Code Review");
         assert_eq!(arena.competitors.len(), 2);
 
-        let competitor_names: Vec<&str> = arena.competitors.iter().map(|s| s.name.as_str()).collect();
+        let competitor_names: Vec<&str> =
+            arena.competitors.iter().map(|s| s.name.as_str()).collect();
         assert!(competitor_names.contains(&"Deploy"));
         assert!(competitor_names.contains(&"Test Runner"));
     }

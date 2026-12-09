@@ -1,0 +1,11 @@
+---
+source: crates/pruf-cli/tests/cli_integration.rs
+expression: "snapshot_output(&p, &[\"ci\", \".\", \"--format\", \"github\"])"
+---
+exit: Some(1)
+::warning file=.claude/skills/commit-helper/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")
+::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf::FAIL Deploy helper (quality 60 < 70, tokens 10)
+::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf E005::No YAML frontmatter: Claude won't load this skill
+::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf E002::No `description` in frontmatter: Claude can't match prompts to it
+::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")
+::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W004::Contains TODO or FIXME comments

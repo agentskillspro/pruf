@@ -4,10 +4,10 @@ use async_trait::async_trait;
 use pruf_core::Skill;
 use std::time::Instant;
 
+use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
 use crate::traits::{ExecutionResult, Harness};
-use crate::HarnessType;
 
 /// Codex CLI harness adapter
 pub struct CodexHarness {
@@ -61,20 +61,11 @@ impl CodexHarness {
         for line in output.lines() {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
                 // Codex --json emits events; look for message content
-                if let Some(text) = v
-                    .get("message")
-                    .and_then(|m| m.as_str())
-                {
+                if let Some(text) = v.get("message").and_then(|m| m.as_str()) {
                     response_parts.push(text.to_string());
-                } else if let Some(text) = v
-                    .get("content")
-                    .and_then(|c| c.as_str())
-                {
+                } else if let Some(text) = v.get("content").and_then(|c| c.as_str()) {
                     response_parts.push(text.to_string());
-                } else if let Some(text) = v
-                    .get("response")
-                    .and_then(|r| r.as_str())
-                {
+                } else if let Some(text) = v.get("response").and_then(|r| r.as_str()) {
                     response_parts.push(text.to_string());
                 }
             }
@@ -124,9 +115,8 @@ impl Harness for CodexHarness {
             HarnessError::ExecutionFailed(format!("Failed to create temp directory: {e}"))
         })?;
         let skill_path = tmp_dir.path().join("SKILL.md");
-        std::fs::write(&skill_path, &skill.content).map_err(|e| {
-            HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}"))
-        })?;
+        std::fs::write(&skill_path, &skill.content)
+            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to write SKILL.md: {e}")))?;
 
         // 2. Build the full prompt with skill context
         let full_prompt = self.build_prompt(skill, prompt);
@@ -167,9 +157,7 @@ impl Harness for CodexHarness {
         let output = tokio::time::timeout(self.config.timeout, cmd.output())
             .await
             .map_err(|_| HarnessError::Timeout(self.config.timeout.as_millis() as u64))?
-            .map_err(|e| {
-                HarnessError::ExecutionFailed(format!("Failed to execute codex: {e}"))
-            })?;
+            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to execute codex: {e}")))?;
         let latency_ms = start.elapsed().as_millis() as u64;
 
         // 5. Process the results
@@ -198,6 +186,7 @@ impl Harness for CodexHarness {
             tokens_used,
             latency_ms,
             trace: None,
+            invoked_skills: Vec::new(),
         })
     }
 

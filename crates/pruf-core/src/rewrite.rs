@@ -13,12 +13,12 @@ use crate::types::Skill;
 const STOP_WORDS: &[&str] = &[
     "the", "a", "an", "is", "are", "to", "in", "of", "for", "and", "or", "it", "this", "that",
     "with", "on", "at", "by", "from", "as", "be", "was", "were", "been", "have", "has", "had",
-    "do", "does", "did", "will", "would", "could", "should", "can", "may", "might", "shall",
-    "i", "me", "my", "we", "our", "you", "your", "he", "she", "they", "them", "its",
-    "not", "no", "but", "if", "then", "so", "just", "also", "how", "what", "when", "where",
-    "why", "which", "who", "all", "each", "every", "some", "any", "few", "more", "most",
-    "other", "into", "over", "after", "before", "between", "under", "about", "up", "out",
-    "very", "really", "please", "want", "need", "like", "make", "use", "using",
+    "do", "does", "did", "will", "would", "could", "should", "can", "may", "might", "shall", "i",
+    "me", "my", "we", "our", "you", "your", "he", "she", "they", "them", "its", "not", "no", "but",
+    "if", "then", "so", "just", "also", "how", "what", "when", "where", "why", "which", "who",
+    "all", "each", "every", "some", "any", "few", "more", "most", "other", "into", "over", "after",
+    "before", "between", "under", "about", "up", "out", "very", "really", "please", "want", "need",
+    "like", "make", "use", "using",
 ];
 
 /// A suggestion for rewriting a skill's description and triggers.
@@ -98,10 +98,7 @@ pub fn suggest_rewrite(skill: &Skill, failed_prompts: &[&str]) -> RewriteSuggest
     let content_tokens: HashSet<String> = tokenize(&skill.content).into_iter().collect();
 
     // Tokenize each failed prompt.
-    let prompt_token_lists: Vec<Vec<String>> = failed_prompts
-        .iter()
-        .map(|p| tokenize(p))
-        .collect();
+    let prompt_token_lists: Vec<Vec<String>> = failed_prompts.iter().map(|p| tokenize(p)).collect();
 
     // Find keywords that appear across multiple failed prompts but are missing
     // from the description.
@@ -146,18 +143,11 @@ pub fn suggest_rewrite(skill: &Skill, failed_prompts: &[&str]) -> RewriteSuggest
     let suggested_description = if desc_additions.is_empty() {
         original_description.clone()
     } else if original_description.is_empty() {
-        format!(
-            "Handles tasks related to: {}.",
-            desc_additions.join(", ")
-        )
+        format!("Handles tasks related to: {}.", desc_additions.join(", "))
     } else {
         // Remove trailing period if present, append the new keywords.
         let base = original_description.trim_end_matches('.');
-        format!(
-            "{}. Also supports: {}.",
-            base,
-            desc_additions.join(", ")
-        )
+        format!("{}. Also supports: {}.", base, desc_additions.join(", "))
     };
 
     // Build the list of added triggers (exclude any that already exist).
@@ -223,6 +213,7 @@ mod tests {
                 ..Default::default()
             },
             token_count: 10,
+            frontmatter: Default::default(),
         }
     }
 
@@ -268,7 +259,11 @@ mod tests {
         let failed = vec!["compile rust project", "build rust binary"];
         let result = suggest_rewrite(&skill, &failed);
         assert!(!result.suggested_description.is_empty());
-        assert!(result.suggested_description.starts_with("Handles tasks related to:"));
+        assert!(
+            result
+                .suggested_description
+                .starts_with("Handles tasks related to:")
+        );
     }
 
     #[test]

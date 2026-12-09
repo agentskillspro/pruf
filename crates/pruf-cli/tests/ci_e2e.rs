@@ -10,6 +10,7 @@ fn create_good_skill_dir() -> TempDir {
     let dir = TempDir::new().expect("failed to create temp dir");
     let content = r#"---
 name: deploy-service
+description: Deploy applications to production with canary rollouts and health checks. Use when the user asks to deploy, ship or release a service.
 author: Test Author
 version: 1.0.0
 triggers:
@@ -98,12 +99,7 @@ fn ci_min_quality_100_rejects_low_quality_skill() {
 
     Command::cargo_bin("pruf")
         .expect("binary not found")
-        .args([
-            "ci",
-            "--threshold",
-            "100",
-            dir.path().to_str().unwrap(),
-        ])
+        .args(["ci", "--threshold", "100", dir.path().to_str().unwrap()])
         .assert()
         .failure();
 }

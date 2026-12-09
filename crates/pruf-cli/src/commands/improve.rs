@@ -1,5 +1,6 @@
 //! Improve command - auto-improve a SKILL.md by analyzing failed prompts
 
+use anstream::println;
 use anyhow::{Context, Result};
 use pruf_core::RewriteSuggestion;
 use pruf_harness::{HarnessConfig, HarnessType};
@@ -19,7 +20,10 @@ fn generate_default_prompts(skill: &pruf_core::Skill) -> Vec<String> {
     if let Some(ref desc) = skill.description {
         prompts.push(desc.clone());
         // Create a question-style variant.
-        prompts.push(format!("how do I {}?", desc.to_lowercase().trim_end_matches('.')));
+        prompts.push(format!(
+            "how do I {}?",
+            desc.to_lowercase().trim_end_matches('.')
+        ));
     }
 
     // Use the skill name.
@@ -95,11 +99,11 @@ fn apply_suggestion(original_content: &str, suggestion: &RewriteSuggestion) -> S
                             // End of triggers block; insert new triggers before this line.
                             in_triggers = false;
                             triggers_done = true;
-                            let last = new_fm_lines.pop().unwrap();
+                            let last = new_fm_lines.pop();
                             for trigger in &suggestion.added_triggers {
                                 new_fm_lines.push(format!("  - {}", trigger));
                             }
-                            new_fm_lines.push(last);
+                            new_fm_lines.extend(last);
                         }
                     }
                 }
@@ -112,11 +116,7 @@ fn apply_suggestion(original_content: &str, suggestion: &RewriteSuggestion) -> S
                 }
 
                 let new_frontmatter = new_fm_lines.join("\n");
-                result = format!(
-                    "---\n{}{}",
-                    new_frontmatter,
-                    &result[3 + end_pos..]
-                );
+                result = format!("---\n{}{}", new_frontmatter, &result[3 + end_pos..]);
             } else {
                 // No triggers section; add one.
                 let trigger_yaml: String = suggestion
@@ -150,6 +150,7 @@ pub async fn run(
     prompts_file: Option<PathBuf>,
     json: bool,
 ) -> Result<()> {
+    let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file.
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
@@ -168,7 +169,9 @@ pub async fn run(
     };
 
     if prompts.is_empty() {
-        anyhow::bail!("No test prompts available. Provide a --prompts file or add triggers/description to the skill.");
+        anyhow::bail!(
+            "No test prompts available. Provide a --prompts file or add triggers/description to the skill."
+        );
     }
 
     if !json {
@@ -179,6 +182,7 @@ pub async fn run(
     let harness_type = HarnessType::ClaudeCode;
     let config = HarnessConfig::default();
     let harness = pruf_harness::create_harness(harness_type, config);
+    crate::commands::warn_if_experimental(harness_type);
 
     let harness_available = harness.is_available().await;
     let mut failed_prompts: Vec<String> = Vec::new();
@@ -209,11 +213,10 @@ pub async fn run(
             );
         }
 
-        let threshold = 0.3;
+        let threshold = pruf_core::diagnose::OVERLAP_THRESHOLD;
         for prompt in &prompts {
             let desc_text = skill.description.as_deref().unwrap_or("");
-            let combined = format!("{} {}", desc_text, skill.metadata.triggers.join(" "));
-            let score = pruf_core::semantic_overlap(&combined, prompt);
+            let score = pruf_core::skill_overlap(desc_text, prompt, &skill.metadata.triggers);
             if score >= threshold {
                 passed_prompts.push(prompt.clone());
             } else {

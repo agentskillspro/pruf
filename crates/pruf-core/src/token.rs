@@ -1,14 +1,29 @@
 //! Token counting
 
-use crate::error::{PrufError, Result};
+use crate::error::Result;
 
-/// Count tokens in text using tiktoken (cl100k_base encoding)
+/// Count tokens in text using tiktoken (cl100k_base encoding).
+///
+/// The encoder is built once and reused. Without the `tiktoken` feature this
+/// falls back to [`estimate_tokens`].
+#[cfg(feature = "tiktoken")]
 pub fn count_tokens(text: &str) -> Result<usize> {
-    // Use tiktoken with cl100k_base (GPT-4 encoding)
-    let bpe = tiktoken_rs::cl100k_base()
-        .map_err(|e| PrufError::TokenCount(e.to_string()))?;
+    use crate::error::PrufError;
+    use std::sync::OnceLock;
+
+    static BPE: OnceLock<std::result::Result<tiktoken_rs::CoreBPE, String>> = OnceLock::new();
+    let bpe = BPE
+        .get_or_init(|| tiktoken_rs::cl100k_base().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| PrufError::TokenCount(e.clone()))?;
 
     Ok(bpe.encode_with_special_tokens(text).len())
+}
+
+/// Count tokens in text (estimate; built without the `tiktoken` feature).
+#[cfg(not(feature = "tiktoken"))]
+pub fn count_tokens(text: &str) -> Result<usize> {
+    Ok(estimate_tokens(text))
 }
 
 /// Estimate tokens without loading the full encoder (faster but less accurate)
@@ -47,7 +62,11 @@ mod tests {
     fn test_count_tokens_single_word() {
         let count = count_tokens("hello").unwrap();
         assert!(count > 0);
-        assert!(count <= 3, "Single word should be a small number of tokens, got {}", count);
+        assert!(
+            count <= 3,
+            "Single word should be a small number of tokens, got {}",
+            count
+        );
     }
 
     #[test]
@@ -61,7 +80,11 @@ mod tests {
         // Long text should have roughly 10x the tokens of short text
         assert!(long_count > short_count);
         let ratio = long_count as f64 / short_count as f64;
-        assert!(ratio > 8.0 && ratio < 12.0, "Expected ratio ~10, got {:.1}", ratio);
+        assert!(
+            ratio > 8.0 && ratio < 12.0,
+            "Expected ratio ~10, got {:.1}",
+            ratio
+        );
     }
 
     #[test]
@@ -78,15 +101,14 @@ mod tests {
         let estimate = estimate_tokens(text);
 
         // The estimate (len/4) should be within 3x of the actual count
-        assert!(
-            estimate > 0 && count > 0,
-            "Both should be positive"
-        );
+        assert!(estimate > 0 && count > 0, "Both should be positive");
         let ratio = estimate as f64 / count as f64;
         assert!(
             ratio > 0.3 && ratio < 3.0,
             "Estimate ({}) should be roughly in the same order as count ({}), ratio={:.2}",
-            estimate, count, ratio
+            estimate,
+            count,
+            ratio
         );
     }
 
@@ -94,7 +116,11 @@ mod tests {
     fn test_count_tokens_whitespace_only() {
         let count = count_tokens("   \n\t\n  ").unwrap();
         // Whitespace may produce some tokens, but should be small
-        assert!(count < 10, "Whitespace-only should produce very few tokens, got {}", count);
+        assert!(
+            count < 10,
+            "Whitespace-only should produce very few tokens, got {}",
+            count
+        );
     }
 
     #[test]

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Stand-in for the `claude` CLI in tests. Emits Claude Code stream-json.
+# Invokes the first installed skill whose name parts (4+ chars) appear in the
+# prompt; set FAKE_CLAUDE_NEVER_FIRE=1 to never invoke a skill.
+if [ "$1" = "--version" ]; then
+  echo "9.9.9 (Claude Code)"
+  exit 0
+fi
+for last; do :; done
+prompt=$(printf '%s' "$last" | tr 'A-Z' 'a-z')
+skills=""
+chosen=""
+for d in .claude/skills/*/; do
+  [ -f "$d/SKILL.md" ] || continue
+  name=$(basename "$d")
+  skills="$skills\"$name\","
+  if [ -z "$chosen" ] && [ -z "$FAKE_CLAUDE_NEVER_FIRE" ]; then
+    for part in $(printf '%s' "$name" | tr '-' ' '); do
+      if [ ${#part} -ge 4 ] && printf '%s' "$prompt" | grep -q "$part"; then
+        chosen="$name"
+        break
+      fi
+    done
+  fi
+done
+skills=${skills%,}
+printf '{"type":"system","subtype":"init","tools":["Skill"],"skills":[%s]}\n' "$skills"
+if [ -n "$chosen" ]; then
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"%s"}}]}}\n' "$chosen"
+  text="Used $chosen."
+else
+  text="Answered directly."
+fi
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$text"
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","usage":{"input_tokens":100,"output_tokens":20}}\n' "$text"

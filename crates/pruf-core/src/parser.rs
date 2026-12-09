@@ -2,10 +2,18 @@
 
 use crate::error::{PrufError, Result};
 use crate::token::count_tokens;
-use crate::types::{Skill, SkillMetadata};
+use crate::types::{Frontmatter, Skill, SkillMetadata};
 
 /// Parse a SKILL.md file into a Skill struct
 pub fn parse_skill(content: &str) -> Result<Skill> {
+    // Same result whichever line endings the file was saved with.
+    let normalized;
+    let content = if content.contains('\r') {
+        normalized = content.replace("\r\n", "\n");
+        normalized.as_str()
+    } else {
+        content
+    };
     let (metadata, markdown) = parse_frontmatter(content)?;
     let name = extract_name(&markdown, &metadata)?;
     let description = metadata
@@ -14,15 +22,34 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
         .and_then(|v| v.as_str().map(|s| s.trim().to_string()))
         .or_else(|| extract_description(&markdown));
     let token_count = count_tokens(&markdown)?;
+    let declared = |key: &str| {
+        metadata
+            .custom
+            .get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
+    };
+    let frontmatter = Frontmatter {
+        present: content.trim_start().starts_with("---"),
+        name: declared("name"),
+        description: declared("description"),
+    };
 
     Ok(Skill {
         name,
         description,
-        author: metadata.custom.get("author").and_then(|v| v.as_str().map(String::from)),
-        version: metadata.custom.get("version").and_then(|v| v.as_str().map(String::from)),
+        author: metadata
+            .custom
+            .get("author")
+            .and_then(|v| v.as_str().map(String::from)),
+        version: metadata
+            .custom
+            .get("version")
+            .and_then(|v| v.as_str().map(String::from)),
         content: markdown,
         metadata,
         token_count,
+        frontmatter,
     })
 }
 
@@ -370,7 +397,8 @@ Infrastructure management skill."#;
 
     #[test]
     fn test_extract_description_first_paragraph() {
-        let content = "# My Skill\n\nFirst paragraph is the description.\n\n## Details\n\nMore info here.";
+        let content =
+            "# My Skill\n\nFirst paragraph is the description.\n\n## Details\n\nMore info here.";
         let skill = parse_skill(content).unwrap();
         assert_eq!(
             skill.description,
@@ -419,5 +447,16 @@ Some content without a heading."#;
         let content = "# Token Skill\n\nThis has some content that should produce tokens.";
         let skill = parse_skill(content).unwrap();
         assert!(skill.token_count > 0);
+    }
+
+    #[test]
+    fn crlf_and_lf_parse_identically() {
+        let lf = "---\nname: x\ndescription: Review PRs. Use when asked to review.\n---\n\n# X\n\nBody line.\n";
+        let crlf = lf.replace('\n', "\r\n");
+        let a = parse_skill(lf).unwrap();
+        let b = parse_skill(&crlf).unwrap();
+        assert_eq!(a.token_count, b.token_count);
+        assert_eq!(a.description, b.description);
+        assert_eq!(a.content, b.content);
     }
 }

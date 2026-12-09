@@ -1,10 +1,16 @@
 [package]
+# Literal metadata: wasm-pack reads this manifest itself and rejects inherited
+# `license.workspace`.
 name = "pruf-wasm"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+rust-version.workspace = true
+license = "MIT"
 authors.workspace = true
-repository.workspace = true
+repository = "https://github.com/agentskillspro/pruf"
+homepage = "https://pruf.agentskillspro.com"
+documentation = "https://pruf.agentskillspro.com/docs/"
+readme = "README.md"
 description = "WebAssembly bindings for pruf-core — in-browser SKILL.md validation, trigger diagnosis, and token counting"
 keywords = ["ai", "skills", "wasm", "validation"]
 categories = ["development-tools", "wasm"]

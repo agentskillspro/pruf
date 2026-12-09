@@ -1,0 +1,736 @@
+//! Cloud commands end to end: the real binary against a mock AgentSkillsPro
+//! API. `PRUF_HOME` and `HOME` point at temp dirs so nothing touches the
+//! machine running the tests.
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::json;
+use std::path::PathBuf;
+use tempfile::TempDir;
+use wiremock::matchers::{body_partial_json, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+struct Env {
+    server: MockServer,
+    home: TempDir,
+    pruf_home: TempDir,
+    cwd: TempDir,
+}
+
+impl Env {
+    async fn new() -> Self {
+        Env {
+            server: MockServer::start().await,
+            home: TempDir::new().unwrap(),
+            pruf_home: TempDir::new().unwrap(),
+            cwd: TempDir::new().unwrap(),
+        }
+    }
+
+    fn pruf(&self) -> Command {
+        let mut cmd = Command::cargo_bin("pruf").unwrap();
+        cmd.current_dir(self.cwd.path())
+            .env("HOME", self.home.path())
+            .env("USERPROFILE", self.home.path())
+            .env("PRUF_HOME", self.pruf_home.path())
+            .env("PRUF_API_URL", self.server.uri())
+            .env_remove("PRUF_API_KEY");
+        cmd
+    }
+
+    async fn capabilities(&self, caps: &[&str]) {
+        Mock::given(method("GET"))
+            .and(path("/v1/capabilities"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "capabilities": caps })))
+            .mount(&self.server)
+            .await;
+    }
+
+    fn write_skill(&self, dir: &str, content: &str) -> PathBuf {
+        let d = self.cwd.path().join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("SKILL.md"), content).unwrap();
+        d
+    }
+}
+
+/// Run a blocking assert_cmd call without stalling the mock server's runtime.
+async fn run(mut cmd: Command) -> assert_cmd::assert::Assert {
+    tokio::task::spawn_blocking(move || cmd.assert())
+        .await
+        .unwrap()
+}
+
+const SKILL: &str = "---\nname: code-review\ndescription: Review pull requests for bugs. Use when the user asks to review a PR.\n---\n# Review\n\nRead the diff.\n";
+
+fn bundle(skill_md: &str) -> Vec<u8> {
+    let mut tar_bytes = Vec::new();
+    {
+        let mut b = tar::Builder::new(&mut tar_bytes);
+        let mut h = tar::Header::new_gnu();
+        h.set_size(skill_md.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, "SKILL.md", skill_md.as_bytes())
+            .unwrap();
+        b.finish().unwrap();
+    }
+    zstd::stream::encode_all(&tar_bytes[..], 3).unwrap()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Reads that need no account
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn search_works_without_an_account() {
+    let env = Env::new().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/marketplace/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "slug": "code-review", "name": "Code Review", "description": "Review PRs", "quality": 92, "verified": true }
+        ])))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.args(["search", "review"]);
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("code-review"))
+        .stdout(predicate::str::contains("pruf install code-review"));
+
+    let reqs = env.server.received_requests().await.unwrap();
+    assert!(
+        reqs.iter()
+            .all(|r| r.headers.get("authorization").is_none())
+    );
+}
+
+#[tokio::test]
+async fn leaderboard_and_results() {
+    let env = Env::new().await;
+    env.capabilities(&["pruf_results", "pruf_leaderboard"])
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/pruf/leaderboard"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "entries": [
+            { "rank": 1, "slug": "code-review", "name": "Code Review", "vertical": "dev", "quality_score": 97, "eval_score": 88, "verified": true }
+        ]})))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/pruf/skills/code-review/results"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "slug": "code-review", "version": "1.2.0", "quality_score": 85,
+            "report": { "valid": true, "quality_score": 85, "token_count": 40, "errors": [],
+                        "warnings": [{ "code": "W007", "message": "Description doesn't say when to use it" }] },
+            "checked_at": "2026-12-01T00:00:00Z",
+            "matrix": [],
+            "matrix_note": "this server doesn't run agents yet"
+        })))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.args(["leaderboard", "--limit", "5"]);
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("code-review"));
+
+    let mut cmd = env.pruf();
+    cmd.args(["results", "code-review"]);
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("Quality: 85/100"))
+        .stdout(predicate::str::contains("[W007]"));
+}
+
+#[tokio::test]
+async fn older_api_gets_a_clear_message() {
+    let env = Env::new().await;
+    env.capabilities(&["search"]).await;
+    let mut cmd = env.pruf();
+    cmd.arg("leaderboard");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("doesn't support this yet"));
+}
+
+// ---------------------------------------------------------------------------
+// install / update
+// ---------------------------------------------------------------------------
+
+async fn mock_download(env: &Env, slug: &str, version: &str, bytes: &[u8], sha: &str) {
+    Mock::given(method("GET"))
+        .and(path(format!("/v1/skills/{slug}/download")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "slug": slug,
+            "version": version,
+            "bundle_url": format!("{}/bucket/{slug}-{version}.tar.zst?X-Sig=abc", env.server.uri()),
+            "sha256": sha,
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/bucket/{slug}-{version}.tar.zst")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes.to_vec()))
+        .mount(&env.server)
+        .await;
+}
+
+#[tokio::test]
+async fn install_puts_the_skill_where_claude_finds_it() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"])
+        .env("PRUF_API_KEY", "cspk_secret");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("Installed code-review 1.2.0"));
+
+    let installed = env.home.path().join(".claude/skills/code-review/SKILL.md");
+    assert_eq!(std::fs::read_to_string(installed).unwrap(), SKILL);
+    let record = std::fs::read_to_string(env.pruf_home.path().join("installed.json")).unwrap();
+    assert!(record.contains("\"version\": \"1.2.0\""));
+
+    // The bearer token goes to the API, never to the presigned bundle URL.
+    let reqs = env.server.received_requests().await.unwrap();
+    let bucket = reqs
+        .iter()
+        .find(|r| r.url.path().starts_with("/bucket"))
+        .unwrap();
+    assert!(bucket.headers.get("authorization").is_none());
+}
+
+#[tokio::test]
+async fn install_project_scope() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review", "--project"]);
+    run(cmd).await.success();
+    assert!(
+        env.cwd
+            .path()
+            .join(".claude/skills/code-review/SKILL.md")
+            .is_file()
+    );
+}
+
+#[tokio::test]
+async fn install_refuses_a_tampered_bundle() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &"0".repeat(64)).await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("checksum mismatch"));
+    assert!(!env.home.path().join(".claude/skills/code-review").exists());
+}
+
+#[tokio::test]
+async fn install_paid_skill_explains() {
+    let env = Env::new().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/skills/premium/download"))
+        .respond_with(ResponseTemplate::new(402))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "premium"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("paid skill"));
+}
+
+#[tokio::test]
+async fn update_reinstalls_newer_versions() {
+    let env = Env::new().await;
+    let b = bundle(SKILL);
+    mock_download(&env, "code-review", "1.2.0", &b, &sha256(&b)).await;
+    let mut cmd = env.pruf();
+    cmd.args(["install", "code-review"]);
+    run(cmd).await.success();
+
+    // Newer version published.
+    env.server.reset().await;
+    let b2 = bundle(&SKILL.replace("Read the diff.", "Read the diff carefully."));
+    mock_download(&env, "code-review", "1.3.0", &b2, &sha256(&b2)).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/skills/code-review"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "slug": "code-review", "name": "Code Review", "version": "1.3.0" }),
+        ))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.arg("update");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("1.2.0 -> 1.3.0"));
+    let md = std::fs::read_to_string(env.home.path().join(".claude/skills/code-review/SKILL.md"))
+        .unwrap();
+    assert!(md.contains("carefully"));
+}
+
+// ---------------------------------------------------------------------------
+// login / logout
+// ---------------------------------------------------------------------------
+
+fn credentials(env: &Env) -> PathBuf {
+    env.pruf_home.path().join("credentials.json")
+}
+
+#[tokio::test]
+async fn login_with_api_key_saves_private_credentials() {
+    let env = Env::new().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .and(header("authorization", "Bearer cspk_test"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "workspace_id": "ws_1", "email": "dev@example.com" })),
+        )
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.args(["login", "--api-key", "cspk_test"]);
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("Logged in as dev@example.com"));
+
+    let saved = std::fs::read_to_string(credentials(&env)).unwrap();
+    assert!(saved.contains("cspk_test"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(credentials(&env))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Logout removes them.
+    Mock::given(method("POST"))
+        .and(path("/v1/auth/logout"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("logout");
+    run(cmd).await.success();
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
+async fn login_with_a_bad_key_fails_and_saves_nothing() {
+    let env = Env::new().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.args(["login", "--api-key", "cspk_bad"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("pruf login"));
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
+async fn login_device_flow() {
+    let env = Env::new().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/auth/device/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "device_code": "dc_1", "user_code": "ABCD-EFGH",
+            "verification_uri": "https://console.agentskillspro.com/device",
+            "interval": 1, "expires_in": 30
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/auth/device/poll"))
+        .respond_with(ResponseTemplate::new(428))
+        .up_to_n_times(1)
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/auth/device/poll"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "status": "granted", "token": "cspk_dev", "workspace_id": "ws_9" }),
+        ))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "workspace_id": "ws_9" })))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.arg("login");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("ABCD-EFGH"))
+        .stdout(predicate::str::contains("Logged in"));
+    assert!(
+        std::fs::read_to_string(credentials(&env))
+            .unwrap()
+            .contains("cspk_dev")
+    );
+}
+
+#[tokio::test]
+async fn logout_revokes_the_key_pruf_created() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        format!(
+            r#"{{"token":"cspk_dev","endpoint":"{}","created_by_login":true}}"#,
+            env.server.uri()
+        ),
+    )
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "workspace_id": "ws_1", "principal": "api_key", "session_id": "key_123" }),
+        ))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1/auth/keys/key_123"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("logout");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("revoked"));
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
+async fn logout_keeps_a_key_you_supplied() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        format!(r#"{{"token":"cspk_ci","endpoint":"{}"}}"#, env.server.uri()),
+    )
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/v1/auth/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "workspace_id": "ws_1", "principal": "api_key", "session_id": "key_ci" }),
+        ))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("logout");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("still works elsewhere"));
+    assert!(!credentials(&env).exists());
+}
+
+#[tokio::test]
+async fn old_credentials_file_still_loads() {
+    let env = Env::new().await;
+    std::fs::write(
+        credentials(&env),
+        format!(
+            r#"{{"api_key":"cspk_old","endpoint":"{}"}}"#,
+            env.server.uri()
+        ),
+    )
+    .unwrap();
+    // The saved endpoint and the legacy `api_key` field are both honoured.
+    Mock::given(method("GET"))
+        .and(path("/v1/marketplace/search"))
+        .and(header("authorization", "Bearer cspk_old"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!([{ "slug": "x", "name": "X" }])),
+        )
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.env_remove("PRUF_API_URL").args(["search", "x"]);
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("pruf install x"));
+}
+
+// ---------------------------------------------------------------------------
+// publish
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn publish_needs_an_account() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("pruf login"));
+    assert!(env.server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn publish_refuses_a_skill_that_wont_load() {
+    let env = Env::new().await;
+    let dir = env.write_skill("broken", "# no frontmatter\n");
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_x");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("E005"));
+    assert!(env.server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn publish_uploads_and_confirms() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    std::fs::write(dir.join("notes.md"), "extra").unwrap();
+
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .and(body_partial_json(
+            json!({ "slug": "code-review", "price_cents": 0, "version": "1.0.0" }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "listing_id": "lst_1", "slug": "code-review" })),
+        )
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "upload_url": format!("{}/bucket/up?X-Sig=1", env.server.uri()), "max_bytes": 10_000_000
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/up"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle/confirm"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "slug": "code-review", "version": "1.0.0", "sha256": "ab", "bytes": 10, "scan": "clean"
+        })))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    run(cmd)
+        .await
+        .success()
+        .stdout(predicate::str::contains("Published code-review 1.0.0"));
+
+    let reqs = env.server.received_requests().await.unwrap();
+    let put = reqs.iter().find(|r| r.method.as_str() == "PUT").unwrap();
+    assert!(put.headers.get("authorization").is_none());
+    let mut files = Vec::new();
+    let raw = zstd::stream::decode_all(&put.body[..]).unwrap();
+    for e in tar::Archive::new(&raw[..]).entries().unwrap() {
+        files.push(e.unwrap().path().unwrap().into_owned());
+    }
+    assert!(files.contains(&PathBuf::from("SKILL.md")), "{files:?}");
+    assert!(files.contains(&PathBuf::from("notes.md")));
+}
+
+#[tokio::test]
+async fn publish_name_taken_by_someone_else() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "slug taken" })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("already taken"));
+}
+
+#[tokio::test]
+async fn publish_resumes_own_unfinished_listing() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "error": "slug taken" })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "upload_url": format!("{}/bucket/up", env.server.uri())
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/bucket/up"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/marketplace/listings/code-review/bundle/confirm"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "slug": "code-review", "version": "1.0.0", "scan": "clean" }),
+            ),
+        )
+        .mount(&env.server)
+        .await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish").arg(&dir).env("PRUF_API_KEY", "cspk_pub");
+    run(cmd)
+        .await
+        .success()
+        .stderr(predicate::str::contains("uploading the bundle again"))
+        .stdout(predicate::str::contains("Published code-review"));
+}
+
+// ---------------------------------------------------------------------------
+// ci --cloud
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn ci_cloud_uploads_contents_and_reports() {
+    let env = Env::new().await;
+    env.capabilities(&["pruf_ci"]).await;
+    env.write_skill(".claude/skills/code-review", SKILL);
+
+    Mock::given(method("POST"))
+        .and(path("/v1/pruf/ci/jobs"))
+        .and(body_partial_json(json!({ "threshold": 80 })))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({
+            "job_id": "pj_1", "status": "queued", "status_url": "/v1/pruf/ci/jobs/pj_1", "poll_after_secs": 1
+        })))
+        .mount(&env.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/pruf/ci/jobs/pj_1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "job_id": "pj_1", "status": "running" })),
+        )
+        .up_to_n_times(1)
+        .mount(&env.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/pruf/ci/jobs/pj_1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "job_id": "pj_1", "status": "completed", "passed": false,
+            "results": [{
+                "path": ".claude/skills/code-review/SKILL.md", "name": "code-review",
+                "valid": true, "passed": false, "quality_score": 75, "token_count": 20,
+                "errors": [], "warnings": [{ "code": "W007", "message": "no when" }],
+                "cells": [
+                    { "harness": "claude", "model": "sonnet", "trigger_rate": 0.5, "runs": 2, "status": "ok" },
+                    { "harness": "aider", "model": "default", "runs": 0, "status": "unavailable", "reason": "can't see skill invocations" }
+                ]
+            }]
+        })))
+        .mount(&env.server)
+        .await;
+
+    let mut cmd = env.pruf();
+    cmd.args([
+        "ci",
+        ".",
+        "--cloud",
+        "--threshold",
+        "80",
+        "--format",
+        "github",
+    ])
+    .env("PRUF_API_KEY", "cspk_ci");
+    run(cmd)
+        .await
+        .code(1)
+        .stderr(predicate::str::contains("pj_1"))
+        .stdout(predicate::str::contains(
+            "::warning file=.claude/skills/code-review/SKILL.md,title=pruf W007::no when",
+        ))
+        .stdout(predicate::str::contains(
+            "title=pruf claude/sonnet::fired in 50% of 2 runs",
+        ));
+
+    let reqs = env.server.received_requests().await.unwrap();
+    let post = reqs.iter().find(|r| r.method.as_str() == "POST").unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&post.body).unwrap();
+    assert_eq!(body["skills"][0]["content"], SKILL);
+    assert_eq!(
+        body["skills"][0]["path"],
+        ".claude/skills/code-review/SKILL.md"
+    );
+}
+
+#[tokio::test]
+async fn ci_cloud_requires_login() {
+    let env = Env::new().await;
+    let mut cmd = env.pruf();
+    cmd.args(["ci", ".", "--cloud"]);
+    run(cmd)
+        .await
+        .code(2)
+        .stderr(predicate::str::contains("pruf login"));
+}

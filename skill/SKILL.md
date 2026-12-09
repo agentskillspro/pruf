@@ -1,144 +1,59 @@
 ---
 name: pruf
-author: Pruf Team
-version: 0.1.0
-triggers:
-  - pruf
-  - validate skill
-  - debug skill
-  - skill not working
-  - why didn't skill fire
-  - skill validation
-tools:
-  - Read
-  - Write
-  - Bash
-  - Glob
-tags:
-  - debugging
-  - validation
-  - skills
-  - testing
+description: Check Claude Agent Skills (SKILL.md files) for problems that stop them loading or firing, explain why a skill didn't trigger for a prompt, and suggest a better description. Use when the user asks to validate, lint, debug or fix a skill, or asks why a skill didn't fire.
 ---
 
-# /pruf
+# pruf
 
-Validate and debug AI agent skills.
+pruf is a CLI that diagnoses Agent Skills. Run it with Bash. If `pruf` isn't
+installed, use `npx -y @agentskillspro/pruf` in its place.
 
-## Usage
+## Check every skill in the project
 
-- `/pruf` - Audit all SKILL.md files in current directory
-- `/pruf check <skill>` - Static lint a specific skill
-- `/pruf trace <skill> "<prompt>"` - Trace skill execution
-- `/pruf why-not <skill> "<prompt>"` - Diagnose why skill didn't fire
-- `/pruf compare <v1> <v2>` - Benchmark two skill versions
-- `/pruf improve <skill>` - Auto-improve skill based on trace data
-
-## When to Use
-
-Use this skill when you:
-- Want to validate a SKILL.md file before deploying
-- Need to understand why a skill isn't triggering
-- Want to compare two versions of a skill
-- Need to debug skill-to-skill handoffs
-- Want to auto-fix skills that never trigger
-
-## Examples
-
-### Check all skills in a directory
-
-```
-/pruf
+```sh
+pruf
 ```
 
-This will find and lint all SKILL.md files, reporting any errors or warnings.
+This lists each skill with PASS, WARN or FAIL, its quality score and its top
+issue. It also lists skills whose descriptions overlap so much that they
+compete for the same prompts, and ends with suggested next commands. Fix the
+FAIL rows first: those skills won't load.
 
-### Diagnose why a skill didn't fire
+## Explain why a skill didn't fire
 
-```
-/pruf why-not ./skills/review.skill.md "can you look at my code"
-```
-
-This will analyze why the skill didn't trigger for the given prompt and suggest fixes.
-
-### Compare skill versions
-
-```
-/pruf compare ./v1/SKILL.md ./v2/SKILL.md
+```sh
+pruf why-not .claude/skills/<skill> "<the user's prompt>" --all
 ```
 
-This will run both skills through test prompts and compare trigger rates, quality scores, and latency.
+Read the verdict line and the "Why" section. If the overlap is low, rewrite
+the skill's `description` so it names the task and says when to use it. Base
+the rewrite on the suggested description pruf prints, then run the command
+again to confirm the overlap clears 0.60. `--all` also shows other installed
+skills that match the prompt better.
 
-### Trace skill execution
+## Check one skill's details
 
-```
-/pruf trace ./skills/commit.skill.md "commit my changes"
-```
-
-This will show the full decision trace: trigger matching, context injection, token usage, and output.
-
-## Output Format
-
-### Check Results
-
-```
-PASS code-review (./skills/review/SKILL.md)
-  Tokens: 1250 | Quality: 92/100
-
-FAIL git-commit (./skills/commit/SKILL.md)
-  Tokens: 3500 | Quality: 45/100
-  ERROR [E001]: Token count 3500 exceeds maximum 3000
-  WARN  [W002]: Missing author field
+```sh
+pruf check .claude/skills/<skill>
 ```
 
-### Why-Not Results
+| Code | Meaning | Fix |
+|------|---------|-----|
+| E005 | No frontmatter, or no `name` | Add `---` frontmatter with `name` and `description` |
+| E002 | No `description` | Add one: what the skill does, and when to use it |
+| E006 | Invalid `name` | Lowercase letters, numbers and hyphens, max 64 chars |
+| E007 | Description over 1024 chars or contains XML tags | Shorten it, remove tags |
+| W007 | Description doesn't say when to use it | Add "Use when the user asks to ..." |
+| W008 | Body over 5k tokens | Move detail into referenced files |
 
-```
-Diagnosis for ./skills/review.skill.md
+## Test against Claude Code itself
 
-Failure Mode: description_mismatch
-Explanation: The skill description focuses on "code review" but the prompt
-             asks to "look at code" without using the word "review".
-
-Semantic Overlap Score: 0.42 (threshold: 0.60)
-
-Suggested Rewrite:
-  - Current: "Review code for best practices and bugs"
-  + Suggested: "Examine, look at, or review code for issues and improvements"
-```
-
-### Compare Results
-
-```
-Comparing v1 vs v2
-
-             │    v1    │    v2    │  Delta
-─────────────┼──────────┼──────────┼─────────
-Trigger Rate │   78%    │   91%    │  +13%
-Quality      │   85     │   89     │  +4
-Latency p50  │  1.2s    │  1.4s    │  +0.2s
-Token Cost   │  1250    │  1180    │  -70
-
-Recommendation: v2
-Reasoning: v2 has significantly better trigger rate (+13%) with minimal
-           latency increase. Quality also improved.
+```sh
+pruf trace .claude/skills/<skill> "<prompt>"
 ```
 
-## How It Works
+This runs Claude Code with only the Skill tool enabled and reports whether
+the skill was loaded and whether Claude chose it. It needs the `claude` CLI
+installed and uses the user's Claude account, so ask before running it.
 
-1. **Parsing**: Pruf parses SKILL.md files to extract metadata, triggers, and content
-2. **Linting**: Static analysis checks for common issues (missing fields, token limits, etc.)
-3. **Tracing**: During execution, Pruf captures the full decision trace
-4. **Diagnosis**: When skills don't fire, Pruf analyzes why and suggests fixes
-5. **Comparison**: Pruf runs test prompts against both versions and compares metrics
-
-## Requirements
-
-- Pruf CLI installed (`cargo install pruf`)
-- Or Pruf MCP server configured
-
-## Related
-
-- [Pruf Documentation](https://pruf.dev/docs)
-- [Pruf API](https://pruf.dev/api)
-- [Submit your skill to the leaderboard](https://pruf.dev/submit)
+Always show the user the command you ran and the relevant lines of output.

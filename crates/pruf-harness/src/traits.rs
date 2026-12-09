@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use pruf_core::{Skill, TraceResult};
 
-use crate::error::Result;
 use crate::HarnessType;
+use crate::error::Result;
 
 /// Result of executing a skill on a harness
 #[derive(Debug, Clone)]
@@ -23,6 +23,9 @@ pub struct ExecutionResult {
 
     /// Full trace (if tracing was enabled)
     pub trace: Option<TraceResult>,
+
+    /// Skills the agent invoked, in order (empty if the adapter can't tell).
+    pub invoked_skills: Vec<String>,
 }
 
 /// Trait for agent harness adapters

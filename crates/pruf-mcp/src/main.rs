@@ -9,6 +9,7 @@ use tracing_subscriber::EnvFilter;
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("pruf_mcp=info".parse()?))
+        .with_writer(std::io::stderr)
         .init();
 
     tracing::info!("Starting Pruf MCP server...");

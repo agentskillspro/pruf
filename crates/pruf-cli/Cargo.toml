@@ -1,13 +1,16 @@
 [package]
-name = "pruf-cli"
+name = "pruf"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "CLI for Pruf - skill validation and debugging"
+homepage.workspace = true
+documentation.workspace = true
+description = "Find out why your Claude Agent Skill doesn't fire: lint, diagnose and CI-gate SKILL.md files"
 readme = "../../README.md"
-keywords = ["cli", "ai", "skills", "validation"]
+keywords = ["claude", "skills", "lint", "mcp", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
@@ -17,7 +20,6 @@ path = "src/main.rs"
 [dependencies]
 pruf-core.workspace = true
 pruf-harness.workspace = true
-pruf-corpus.workspace = true
 pruf-mcp.workspace = true
 tokio.workspace = true
 clap.workspace = true
@@ -28,8 +30,21 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 dirs.workspace = true
 reqwest.workspace = true
+anstream = "0.6"
+ignore = "0.4"
+sha2 = "0.10"
+tar = "0.4"
+tempfile.workspace = true
+thiserror.workspace = true
+zstd = "0.13"
 
 [dev-dependencies]
+wiremock = "0.6"
+tokio.workspace = true
+sha2 = "0.10"
+tar = "0.4"
+zstd = "0.13"
+insta = "1.41"
+serde_json.workspace = true
 assert_cmd.workspace = true
 predicates.workspace = true
-tempfile.workspace = true

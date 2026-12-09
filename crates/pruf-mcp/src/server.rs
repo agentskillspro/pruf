@@ -36,6 +36,42 @@ pub struct McpError {
     pub message: String,
 }
 
+/// JSON-RPC code for a tool that ran but failed (reported as `isError`).
+const TOOL_ERROR: i32 = -32000;
+
+impl McpError {
+    pub fn invalid_params(message: impl Into<String>) -> Self {
+        Self {
+            code: -32602,
+            message: message.into(),
+        }
+    }
+
+    /// A tool execution failure, returned to the model as an `isError` result.
+    pub fn tool(message: impl Into<String>) -> Self {
+        Self {
+            code: TOOL_ERROR,
+            message: message.into(),
+        }
+    }
+}
+
+/// Wrap a JSON value as an MCP text-content tool result.
+pub fn text_content<T: Serialize>(value: &T) -> serde_json::Value {
+    let text = serde_json::to_string_pretty(value)
+        .unwrap_or_else(|e| format!("{{\"error\": \"serialize: {e}\"}}"));
+    serde_json::json!({ "content": [{ "type": "text", "text": text }] })
+}
+
+/// Tools as advertised. Names must match `^[a-zA-Z0-9_-]+$` for the
+/// Anthropic API; the original `skill/...` names are still accepted.
+const TOOL_ALIASES: &[(&str, &str)] = &[
+    ("skill_audit", "skill/audit"),
+    ("skill_trace", "skill/trace"),
+    ("skill_diagnose", "skill/diagnose"),
+    ("skill_compare", "skill/compare"),
+];
+
 /// Run the MCP server (stdio transport)
 pub async fn run() -> Result<()> {
     let stdin = std::io::stdin();
@@ -65,6 +101,11 @@ pub async fn run() -> Result<()> {
             }
         };
 
+        // Notifications (no id) never get a response.
+        if request.id.is_none() {
+            continue;
+        }
+
         let response = handle_request(request).await;
         writeln!(stdout, "{}", serde_json::to_string(&response)?)?;
         stdout.flush()?;
@@ -77,6 +118,7 @@ pub async fn run() -> Result<()> {
 async fn handle_request(request: McpRequest) -> McpResponse {
     let result = match request.method.as_str() {
         "initialize" => handle_initialize(),
+        "ping" => Ok(serde_json::json!({})),
         "tools/list" => handle_tools_list(),
         "tools/call" => handle_tools_call(request.params).await,
         _ => Err(McpError {
@@ -120,8 +162,8 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
     Ok(serde_json::json!({
         "tools": [
             {
-                "name": "skill/audit",
-                "description": "Static lint and runtime smoke test a SKILL.md file",
+                "name": "skill_audit",
+                "description": "Lint a SKILL.md file (errors, warnings, quality score, token count). Optionally run it once through a real agent CLI.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -131,15 +173,20 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
                         },
                         "include_runtime": {
                             "type": "boolean",
-                            "description": "Include runtime smoke tests",
-                            "default": true
+                            "description": "Also run the skill once through a real agent CLI (slow; needs that CLI installed)",
+                            "default": false
+                        },
+                        "agent": {
+                            "type": "string",
+                            "description": "Agent for the runtime check",
+                            "enum": ["claude", "cursor", "codex", "opencode", "aider", "droid"]
                         }
                     },
                     "required": ["skill_path"]
                 }
             },
             {
-                "name": "skill/trace",
+                "name": "skill_trace",
                 "description": "Instrument a skill execution and capture the full decision trace",
                 "inputSchema": {
                     "type": "object",
@@ -162,8 +209,8 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
                 }
             },
             {
-                "name": "skill/diagnose",
-                "description": "Explain why a skill didn't fire",
+                "name": "skill_diagnose",
+                "description": "Explain why a skill didn't fire for a prompt and suggest a better description (offline)",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -180,7 +227,7 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
                 }
             },
             {
-                "name": "skill/compare",
+                "name": "skill_compare",
                 "description": "Benchmark skill v1 against v2",
                 "inputSchema": {
                     "type": "object",
@@ -207,7 +254,9 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
 }
 
 /// Handle tools/call request
-async fn handle_tools_call(params: Option<serde_json::Value>) -> Result<serde_json::Value, McpError> {
+async fn handle_tools_call(
+    params: Option<serde_json::Value>,
+) -> Result<serde_json::Value, McpError> {
     let params = params.ok_or_else(|| McpError {
         code: -32602,
         message: "Missing params".to_string(),
@@ -221,16 +270,34 @@ async fn handle_tools_call(params: Option<serde_json::Value>) -> Result<serde_js
             message: "Missing tool name".to_string(),
         })?;
 
-    let arguments = params.get("arguments").cloned().unwrap_or(serde_json::json!({}));
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or(serde_json::json!({}));
 
-    match tool_name {
-        "skill/audit" => tools::audit::handle(arguments).await,
-        "skill/trace" => tools::trace::handle(arguments).await,
-        "skill/diagnose" => tools::diagnose::handle(arguments).await,
-        "skill/compare" => tools::compare::handle(arguments).await,
-        _ => Err(McpError {
-            code: -32602,
-            message: format!("Unknown tool: {}", tool_name),
-        }),
+    let tool_name = TOOL_ALIASES
+        .iter()
+        .find(|(_, old)| *old == tool_name)
+        .map_or(tool_name, |(new, _)| *new);
+
+    let result = match tool_name {
+        "skill_audit" => tools::audit::handle(arguments).await,
+        "skill_trace" => tools::trace::handle(arguments).await,
+        "skill_diagnose" => tools::diagnose::handle(arguments).await,
+        "skill_compare" => tools::compare::handle(arguments).await,
+        _ => {
+            return Err(McpError::invalid_params(format!(
+                "Unknown tool: {tool_name}"
+            )));
+        }
+    };
+
+    // Tool failures go back to the model as content, not protocol errors.
+    match result {
+        Err(e) if e.code == TOOL_ERROR => Ok(serde_json::json!({
+            "content": [{ "type": "text", "text": e.message }],
+            "isError": true
+        })),
+        other => other,
     }
 }
