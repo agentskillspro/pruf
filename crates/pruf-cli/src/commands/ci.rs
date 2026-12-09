@@ -2,7 +2,7 @@
 
 use anstream::{print, println};
 use anyhow::{Context, Result};
-use pruf_core::{LintConfig, parse_skill};
+use pruf_core::LintConfig;
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::PathBuf;
 
@@ -108,9 +108,7 @@ pub async fn run(
                 println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
             }
         }
-        if let Ok(content) = std::fs::read_to_string(skill_path)
-            && let Ok(skill) = parse_skill(&content)
-        {
+        if let Ok(skill) = pruf_core::load_skill(skill_path) {
             parsed.push((skill_path.clone(), skill));
         }
     }

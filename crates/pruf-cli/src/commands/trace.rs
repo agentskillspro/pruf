@@ -15,10 +15,8 @@ pub async fn run(
 ) -> Result<()> {
     let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file
-    let content = std::fs::read_to_string(&skill_path)
-        .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
-    let skill = pruf_core::parse_skill(&content)
-        .with_context(|| format!("Failed to parse skill: {}", skill_path.display()))?;
+    let skill = pruf_core::load_skill(&skill_path)
+        .with_context(|| format!("Failed to load skill: {}", skill_path.display()))?;
 
     // 2. Create the harness with optional model
     let harness_type: HarnessType = agent

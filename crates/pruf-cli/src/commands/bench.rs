@@ -21,10 +21,8 @@ pub async fn run(
 ) -> Result<()> {
     let skill_path = crate::discover::skill_file(skill_path)?;
     // 1. Read and parse the SKILL.md file
-    let content = std::fs::read_to_string(&skill_path)
-        .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
-    let skill = pruf_core::parse_skill(&content)
-        .with_context(|| format!("Failed to parse skill: {}", skill_path.display()))?;
+    let skill = pruf_core::load_skill(&skill_path)
+        .with_context(|| format!("Failed to load skill: {}", skill_path.display()))?;
 
     // 2. Build the skill arena (competition set)
     let arena = build_arena(&skill_path, &skills_dir, &compete_with)?;
@@ -550,7 +548,7 @@ struct CellResult {
 
 /// Build the skill arena from --skills-dir or --compete-with args
 fn build_arena(
-    target_path: &PathBuf,
+    target_path: &std::path::Path,
     skills_dir: &Option<PathBuf>,
     compete_with: &Option<Vec<PathBuf>>,
 ) -> Result<Option<SkillArena>> {
@@ -565,15 +563,13 @@ fn build_arena(
 
     // Try --compete-with
     if let Some(paths) = compete_with {
-        let target_content = std::fs::read_to_string(target_path)?;
-        let target = pruf_core::parse_skill(&target_content)?;
+        let target = pruf_core::load_skill(target_path)?;
         let mut competitors = Vec::new();
         for p in paths {
-            let content = std::fs::read_to_string(p)
-                .with_context(|| format!("Failed to read competitor: {}", p.display()))?;
-            if let Ok(skill) = pruf_core::parse_skill(&content) {
-                competitors.push(skill);
-            }
+            let p = crate::discover::skill_file(p.clone())?;
+            let skill = pruf_core::load_skill(&p)
+                .with_context(|| format!("Failed to load competitor: {}", p.display()))?;
+            competitors.push(skill);
         }
         if !competitors.is_empty() {
             return Ok(Some(SkillArena {

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use crate::error::Result;
-use crate::parser::parse_skill;
+use crate::load::load_skill;
 use crate::scoring::skill_overlap;
 use crate::types::Skill;
 
@@ -39,8 +39,7 @@ impl SkillArena {
     /// `skills_dir` is the root directory to scan recursively for competitor SKILL.md files.
     /// The target skill (matched by canonical path) is excluded from the competitor list.
     pub fn from_directory(target_path: &Path, skills_dir: &Path) -> Result<Self> {
-        let target_content = std::fs::read_to_string(target_path)?;
-        let target = parse_skill(&target_content)?;
+        let target = load_skill(target_path)?;
 
         let target_canonical = target_path
             .canonicalize()
@@ -171,15 +170,10 @@ fn collect_skills_recursive(
         {
             let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
             if canonical != exclude_canonical {
-                match std::fs::read_to_string(&path) {
-                    Ok(content) => match parse_skill(&content) {
-                        Ok(skill) => skills.push(skill),
-                        Err(e) => {
-                            tracing::warn!("Failed to parse {}: {}", path.display(), e);
-                        }
-                    },
+                match load_skill(&path) {
+                    Ok(skill) => skills.push(skill),
                     Err(e) => {
-                        tracing::warn!("Failed to read {}: {}", path.display(), e);
+                        tracing::warn!("Failed to load {}: {}", path.display(), e);
                     }
                 }
             }

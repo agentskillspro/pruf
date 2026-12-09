@@ -82,8 +82,10 @@ pub async fn run(
     // 1. Read and parse the SKILL.md file.
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
-    let skill = pruf_core::parse_skill(&content)
+    let mut skill = pruf_core::parse_skill(&content)
         .with_context(|| format!("Failed to parse skill: {}", skill_path.display()))?;
+    // Runtime tests install the skill's directory, not just its text.
+    skill.source_path = Some(skill_path.clone());
 
     if !json {
         println!("Improving: {}", skill.name);
