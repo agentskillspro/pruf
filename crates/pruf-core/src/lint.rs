@@ -361,8 +361,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             100,
         );
-        let mut config = LintConfig::default();
-        config.warn_missing_author = true;
+        let config = LintConfig {
+            warn_missing_author: true,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(result.warnings.iter().any(|w| w.code == "W002"));
@@ -379,8 +381,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             100,
         );
-        let mut config = LintConfig::default();
-        config.warn_missing_version = true;
+        let config = LintConfig {
+            warn_missing_version: true,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(result.warnings.iter().any(|w| w.code == "W003"));
@@ -397,8 +401,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             100,
         );
-        let mut config = LintConfig::default();
-        config.warn_missing_version = false;
+        let config = LintConfig {
+            warn_missing_version: false,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(!result.warnings.iter().any(|w| w.code == "W003"));
@@ -415,8 +421,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             100,
         );
-        let mut config = LintConfig::default();
-        config.require_triggers = true;
+        let config = LintConfig {
+            require_triggers: true,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(!result.valid);
@@ -434,8 +442,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             100,
         );
-        let mut config = LintConfig::default();
-        config.require_triggers = true;
+        let config = LintConfig {
+            require_triggers: true,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(!result.errors.iter().any(|e| e.code == "E004"));
@@ -568,8 +578,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             500,
         );
-        let mut config = LintConfig::default();
-        config.max_tokens = 100;
+        let config = LintConfig {
+            max_tokens: 100,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(!result.valid);
@@ -587,8 +599,10 @@ This is a valid skill with a reasonable description."#;
             "content",
             50000,
         );
-        let mut config = LintConfig::default();
-        config.max_tokens = 100000;
+        let config = LintConfig {
+            max_tokens: 100000,
+            ..LintConfig::default()
+        };
         let result = lint_skill(&skill, &config);
 
         assert!(!result.errors.iter().any(|e| e.code == "E001"));
