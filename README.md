@@ -2,8 +2,6 @@
 
 **Find out why your Claude skill doesn't fire, and fix it before your users notice.**
 
-[![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
-[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
 [![CI](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 

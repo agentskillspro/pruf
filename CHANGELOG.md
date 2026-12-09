@@ -6,6 +6,10 @@ All notable changes to pruf are documented here. The format follows
 
 ## [Unreleased]
 
+<!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
+[![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
+[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf) -->
+
 ### Added
 - GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
   and writes a job summary table of every skill.
