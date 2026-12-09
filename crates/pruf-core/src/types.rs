@@ -25,6 +25,31 @@ pub struct Skill {
 
     /// Token count
     pub token_count: usize,
+
+    /// What the frontmatter itself declared, as opposed to values inferred
+    /// from the body. Claude only reads the frontmatter.
+    #[serde(default)]
+    pub frontmatter: Frontmatter,
+}
+
+/// Which required fields the YAML frontmatter declared.
+///
+/// Defaults to "all present" so programmatically built skills aren't flagged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frontmatter {
+    pub present: bool,
+    pub name: bool,
+    pub description: bool,
+}
+
+impl Default for Frontmatter {
+    fn default() -> Self {
+        Self {
+            present: true,
+            name: true,
+            description: true,
+        }
+    }
 }
 
 /// Metadata extracted from SKILL.md frontmatter

@@ -1,5 +1,6 @@
 //! skill/trace tool implementation
 
+use crate::server::McpError;
 use pruf_core::parse_skill;
 use pruf_harness::{HarnessConfig, HarnessType, create_harness};
 use serde::Deserialize;
@@ -16,24 +17,19 @@ fn default_agent() -> String {
     "claude-code".to_string()
 }
 
-pub async fn handle(
-    arguments: serde_json::Value,
-) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: TraceParams =
-        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
-            code: -32602,
-            message: format!("Invalid arguments: {}", e),
-        })?;
-
-    // Read and parse the SKILL.md file
-    let content = std::fs::read_to_string(&params.skill_path).map_err(|e| {
-        super::super::server::McpError {
-            code: -32000,
-            message: format!("Failed to read skill file: {}", e),
-        }
+pub async fn handle(arguments: serde_json::Value) -> Result<serde_json::Value, McpError> {
+    let params: TraceParams = serde_json::from_value(arguments).map_err(|e| McpError {
+        code: -32602,
+        message: format!("Invalid arguments: {}", e),
     })?;
 
-    let skill = parse_skill(&content).map_err(|e| super::super::server::McpError {
+    // Read and parse the SKILL.md file
+    let content = std::fs::read_to_string(&params.skill_path).map_err(|e| McpError {
+        code: -32000,
+        message: format!("Failed to read skill file: {}", e),
+    })?;
+
+    let skill = parse_skill(&content).map_err(|e| McpError {
         code: -32000,
         message: format!("Failed to parse skill: {}", e),
     })?;
@@ -41,14 +37,10 @@ pub async fn handle(
     let skill_name = skill.name.clone();
 
     // Parse the harness type from the agent parameter
-    let harness_type: HarnessType =
-        params
-            .agent
-            .parse()
-            .map_err(|_| super::super::server::McpError {
-                code: -32602,
-                message: format!("Unknown agent/harness type: {}", params.agent),
-            })?;
+    let harness_type: HarnessType = params.agent.parse().map_err(|_| McpError {
+        code: -32602,
+        message: format!("Unknown agent/harness type: {}", params.agent),
+    })?;
 
     // Create a harness and execute with tracing
     let harness = create_harness(harness_type, HarnessConfig::default());
@@ -56,7 +48,7 @@ pub async fn handle(
     let result = harness
         .execute_with_trace(&skill, &params.prompt)
         .await
-        .map_err(|e| super::super::server::McpError {
+        .map_err(|e| McpError {
             code: -32000,
             message: format!("Execution failed: {}", e),
         })?;
@@ -73,17 +65,12 @@ pub async fn handle(
         serde_json::Value::Null
     };
 
-    Ok(serde_json::json!({
-        "content": [{
-            "type": "text",
-            "text": serde_json::to_string_pretty(&serde_json::json!({
-                "skill_name": skill_name,
-                "triggered": result.triggered,
-                "output": result.output,
-                "latency_ms": result.latency_ms,
-                "tokens_used": tokens_used,
-                "decisions": decisions,
-            })).unwrap()
-        }]
-    }))
+    Ok(crate::server::text_content(&serde_json::json!({
+        "skill_name": skill_name,
+        "triggered": result.triggered,
+        "output": result.output,
+        "latency_ms": result.latency_ms,
+        "tokens_used": tokens_used,
+        "decisions": decisions,
+    })))
 }

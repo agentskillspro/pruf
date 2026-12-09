@@ -2,12 +2,21 @@
 name = "pruf-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme = "README.md"
 description = "Core library for Pruf - SKILL.md parsing, linting, and tracing"
 keywords = ["ai", "skills", "parsing", "linting"]
 categories = ["development-tools"]
+
+[features]
+default = ["tiktoken"]
+# Exact cl100k token counts. Without it, counts fall back to a ~4 chars/token estimate.
+tiktoken = ["dep:tiktoken-rs"]
 
 [dependencies]
 serde.workspace = true
@@ -18,7 +27,7 @@ tracing.workspace = true
 pulldown-cmark.workspace = true
 yaml-rust2.workspace = true
 regex.workspace = true
-tiktoken-rs.workspace = true
+tiktoken-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

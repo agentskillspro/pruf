@@ -1,0 +1,25 @@
+---
+source: crates/pruf-cli/tests/cli_integration.rs
+expression: "snapshot_output(&p, &[\"check\", \".\"])"
+---
+exit: Some(1)
+
+PASS code-review (.claude/skills/code-review/SKILL.md)
+  Tokens: 43 | Quality: 100/100
+
+PASS commit-helper (.claude/skills/commit-helper/SKILL.md)
+  Tokens: 15 | Quality: 85/100
+  WARN  [W007]: Description doesn't say when to use it (add "Use when ...")
+
+PASS git-commit (.claude/skills/git-commit/SKILL.md)
+  Tokens: 15 | Quality: 100/100
+
+FAIL Deploy helper (.claude/skills/no-frontmatter/SKILL.md)
+  Tokens: 10 | Quality: 60/100
+  ERROR [E005]: No YAML frontmatter: Claude won't load this skill
+  ERROR [E002]: No `description` in frontmatter: Claude can't match prompts to it
+
+PASS pdf-tables (.claude/skills/pdf-tables/SKILL.md)
+  Tokens: 10 | Quality: 70/100
+  WARN  [W007]: Description doesn't say when to use it (add "Use when ...")
+  WARN  [W004]: Contains TODO or FIXME comments

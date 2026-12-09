@@ -2,9 +2,13 @@
 name = "pruf-wasm"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme = "README.md"
 description = "WebAssembly bindings for pruf-core — in-browser SKILL.md validation, trigger diagnosis, and token counting"
 keywords = ["ai", "skills", "wasm", "validation"]
 categories = ["development-tools", "wasm"]

@@ -2,9 +2,13 @@
 name = "pruf-harness"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme = "README.md"
 description = "Agent harness adapters for Pruf - Claude Code, Cursor, Codex CLI, and more"
 keywords = ["ai", "agents", "harness", "adapters"]
 categories = ["development-tools"]
@@ -18,7 +22,6 @@ anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 async-trait.workspace = true
-reqwest.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]

@@ -12,6 +12,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 authors = ["Pruf Contributors"]
 repository = "https://github.com/claudeskillspro/pruf"
@@ -19,7 +20,7 @@ homepage = "https://pruf.claudeskillspro.com"
 documentation = "https://pruf.claudeskillspro.com"
 description = "Skill validation and debugging tool for AI agent skills"
 keywords = ["ai", "agents", "skills", "mcp", "validation"]
-categories = ["development-tools", "testing"]
+categories = ["development-tools", "command-line-utilities"]
 
 [workspace.dependencies]
 # Core dependencies
@@ -42,9 +43,10 @@ pulldown-cmark = "0.12"
 yaml-rust2 = "0.9"
 regex = "1.11"
 tiktoken-rs = "0.6"
+walkdir = "2.5"
 
 # HTTP
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Testing
 dirs = "6.0"

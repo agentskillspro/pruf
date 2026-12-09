@@ -2,13 +2,7 @@ use serde_json::json;
 use std::path::PathBuf;
 
 fn fixtures_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("tests")
-        .join("fixtures")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
 #[tokio::test]
@@ -85,20 +79,20 @@ async fn test_audit_low_trigger_skill() {
 }
 
 #[tokio::test]
-async fn test_audit_with_runtime() {
-    let skill_path = fixtures_dir().join("review.skill.md");
-    let args = json!({
-        "skill_path": skill_path.to_str().unwrap(),
-        "include_runtime": true
-    });
+async fn test_runtime_skipped_when_agent_missing() {
+    let content = std::fs::read_to_string(fixtures_dir().join("review.skill.md")).unwrap();
+    let skill = pruf_core::parse_skill(&content).unwrap();
+    let config = pruf_harness::HarnessConfig {
+        binary_path: Some("/nonexistent/pruf-test-agent".into()),
+        ..Default::default()
+    };
 
-    let result = pruf_mcp::tools::audit::handle(args).await.unwrap();
-    let content = result["content"].as_array().unwrap();
-    let text = content[0]["text"].as_str().unwrap();
-    let analysis: serde_json::Value = serde_json::from_str(text).unwrap();
+    let runtime = pruf_mcp::tools::audit::runtime_analysis(&skill, "claude", config)
+        .await
+        .unwrap();
 
-    // Should include runtime_analysis section
-    assert!(analysis.get("runtime_analysis").is_some());
+    assert_eq!(runtime["status"], "skipped");
+    assert!(runtime.get("smoke_test_passed").is_none());
 }
 
 #[tokio::test]

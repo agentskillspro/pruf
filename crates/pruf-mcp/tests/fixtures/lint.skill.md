@@ -1,5 +1,6 @@
 ---
 name: lint-fix
+description: Fix lint and formatting problems with eslint and prettier. Use when the user asks to lint, format or fix style.
 version: 1.0.0
 triggers:
   - lint

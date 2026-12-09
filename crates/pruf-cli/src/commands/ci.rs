@@ -1,73 +1,93 @@
 //! CI command
 
+use anstream::{print, println};
 use anyhow::{Context, Result};
-use pruf_core::{LintConfig, lint_skill, parse_skill};
+use pruf_core::{LintConfig, parse_skill};
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::PathBuf;
 
 use crate::auth;
+use crate::commands::check;
+use crate::discover;
 
+/// Returns whether every skill passed.
 pub async fn run(
     path: PathBuf,
     threshold: u8,
     harness_name: Option<String>,
     format: String,
     cloud: bool,
-) -> Result<()> {
-    // If --cloud flag is set, delegate to cloud CI
+) -> Result<bool> {
     if cloud {
-        return run_cloud(&path).await;
+        run_cloud(&path).await?;
+        return Ok(true);
     }
 
     let github_fmt = format == "github";
 
     if !github_fmt {
-        println!("Running CI audit on: {:?}", path);
+        println!("Running CI audit on: {}", path.display());
         println!("Quality threshold: {}", threshold);
     }
 
-    let skills = find_skills(&path)?;
+    let skills = discover::skill_files(&path)?;
 
     if skills.is_empty() {
-        println!("No SKILL.md files found");
-        return Ok(());
+        println!("No SKILL.md files found in {}", path.display());
+        return Ok(true);
     }
 
     let config = LintConfig::default();
     let mut all_passed = true;
     let mut total_score = 0u32;
+    let mut parsed = Vec::new();
 
     // Lint phase
     for skill_path in &skills {
-        let content = std::fs::read_to_string(skill_path)?;
-        let skill = parse_skill(&content)?;
-        let result = lint_skill(&skill, &config);
+        let report = check::lint_file(skill_path, &config);
+        let file = skill_path.display();
+        let name = report.name.clone().unwrap_or_else(|| file.to_string());
+        total_score += report.quality() as u32;
 
-        total_score += result.quality_score as u32;
+        let passed = report.valid() && report.quality() >= threshold;
+        all_passed &= passed;
 
-        let passed = result.valid && result.quality_score >= threshold;
-        if !passed {
-            all_passed = false;
-        }
+        let Some(result) = &report.lint else {
+            let err = report.parse_error.as_deref().unwrap_or("unknown error");
+            if github_fmt {
+                println!(
+                    "::error file={file},title=pruf parse error::{}",
+                    gh_escape(err)
+                );
+            } else {
+                println!("\x1b[31mFAIL\x1b[0m {name} (parse error)");
+                println!("  \x1b[31mERROR\x1b[0m: {err}");
+            }
+            continue;
+        };
 
         if github_fmt {
             if !passed {
                 println!(
-                    "::error file={}::FAIL {} (score: {}, tokens: {})",
-                    skill_path.display(),
-                    skill.name,
-                    result.quality_score,
-                    result.token_count
+                    "::error file={file},title=pruf::{}",
+                    gh_escape(&format!(
+                        "FAIL {name} (quality {} < {threshold}, tokens {})",
+                        result.quality_score, result.token_count
+                    ))
                 );
             }
             for error in &result.errors {
-                println!("::error file={}::{}", skill_path.display(), error.message);
+                println!(
+                    "::error file={file},title=pruf {}::{}",
+                    error.code,
+                    gh_escape(&error.message)
+                );
             }
             for warning in &result.warnings {
                 println!(
-                    "::warning file={}::{}",
-                    skill_path.display(),
-                    warning.message
+                    "::warning file={file},title=pruf {}::{}",
+                    warning.code,
+                    gh_escape(&warning.message)
                 );
             }
         } else {
@@ -76,15 +96,18 @@ pub async fn run(
             } else {
                 "\x1b[31mFAIL\x1b[0m"
             };
-
             println!(
                 "{} {} (score: {}, tokens: {})",
-                status, skill.name, result.quality_score, result.token_count
+                status, name, result.quality_score, result.token_count
             );
-
             for error in &result.errors {
-                println!("  \x1b[31mERROR\x1b[0m: {}", error.message);
+                println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
             }
+        }
+        if let Ok(content) = std::fs::read_to_string(skill_path)
+            && let Ok(skill) = parse_skill(&content)
+        {
+            parsed.push((skill_path.clone(), skill));
         }
     }
 
@@ -98,8 +121,7 @@ pub async fn run(
         let harness_type: HarnessType = harness_name
             .parse()
             .with_context(|| format!("Unknown harness: {}", harness_name))?;
-        let harness_config = HarnessConfig::default();
-        let harness = pruf_harness::create_harness(harness_type, harness_config);
+        let harness = pruf_harness::create_harness(harness_type, HarnessConfig::default());
 
         if !harness.is_available().await {
             let msg = format!(
@@ -107,15 +129,13 @@ pub async fn run(
                 harness_type
             );
             if github_fmt {
-                println!("::warning ::{}", msg);
+                println!("::warning ::{}", gh_escape(&msg));
             } else {
                 println!("  \x1b[33mWARN\x1b[0m: {}", msg);
             }
         } else {
-            for skill_path in &skills {
-                let content = std::fs::read_to_string(skill_path)?;
-                let skill = parse_skill(&content)?;
-
+            for (skill_path, skill) in &parsed {
+                let file = skill_path.display();
                 // Use first trigger as prompt, or a generic one
                 let prompt = skill
                     .metadata
@@ -128,38 +148,35 @@ pub async fn run(
                     print!("  Smoke test: {}...", skill.name);
                 }
 
-                match harness.execute_skill(&skill, &prompt).await {
+                match harness.execute_skill(skill, &prompt).await {
+                    Ok(result) if result.triggered => {
+                        if !github_fmt {
+                            println!(
+                                " \x1b[32mOK\x1b[0m ({:.1}s, {} tokens)",
+                                result.latency_ms as f64 / 1000.0,
+                                result.tokens_used
+                            );
+                        }
+                    }
                     Ok(result) => {
-                        if result.triggered {
-                            if !github_fmt {
-                                println!(
-                                    " \x1b[32mOK\x1b[0m ({:.1}s, {} tokens)",
-                                    result.latency_ms as f64 / 1000.0,
-                                    result.tokens_used
-                                );
-                            }
+                        all_passed = false;
+                        if github_fmt {
+                            println!(
+                                "::error file={file},title=pruf smoke test::Skill did not trigger"
+                            );
                         } else {
-                            all_passed = false;
-                            if github_fmt {
-                                println!(
-                                    "::error file={}::Smoke test failed: skill did not trigger",
-                                    skill_path.display()
-                                );
-                            } else {
-                                println!(
-                                    " \x1b[31mFAIL\x1b[0m (not triggered, {:.1}s)",
-                                    result.latency_ms as f64 / 1000.0
-                                );
-                            }
+                            println!(
+                                " \x1b[31mFAIL\x1b[0m (not triggered, {:.1}s)",
+                                result.latency_ms as f64 / 1000.0
+                            );
                         }
                     }
                     Err(e) => {
                         all_passed = false;
                         if github_fmt {
                             println!(
-                                "::error file={}::Smoke test error: {}",
-                                skill_path.display(),
-                                e
+                                "::error file={file},title=pruf smoke test::{}",
+                                gh_escape(&e.to_string())
                             );
                         } else {
                             println!(" \x1b[31mERROR\x1b[0m: {}", e);
@@ -170,66 +187,30 @@ pub async fn run(
         }
     }
 
-    let avg_score = total_score / skills.len() as u32;
     if !github_fmt {
         println!();
-        println!("Average quality score: {}", avg_score);
+        println!(
+            "Average quality score: {}",
+            total_score / skills.len() as u32
+        );
     }
 
-    if !all_passed {
-        std::process::exit(1);
-    }
-
-    Ok(())
+    Ok(all_passed)
 }
 
-fn find_skills(path: &PathBuf) -> Result<Vec<PathBuf>> {
-    let mut skills = Vec::new();
-
-    if path.is_file() {
-        if path.file_name().is_some_and(|n| n == "SKILL.md") {
-            skills.push(path.clone());
-        }
-    } else if path.is_dir() {
-        for entry in walkdir(path)? {
-            if entry.file_name().is_some_and(|n| n == "SKILL.md") {
-                skills.push(entry);
-            }
-        }
-    }
-
-    Ok(skills)
-}
-
-fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-
-    for entry in std::fs::read_dir(path)? {
-        let entry = entry?;
-        let entry_path = entry.path();
-
-        if entry_path.is_dir() {
-            let name = entry_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if !name.starts_with('.') && name != "node_modules" && name != "target" {
-                files.extend(walkdir(&entry_path)?);
-            }
-        } else {
-            files.push(entry_path);
-        }
-    }
-
-    Ok(files)
+/// Escape a GitHub Actions workflow-command message.
+fn gh_escape(s: &str) -> String {
+    s.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
 }
 
 /// Run CI in the cloud via pruf.dev API.
-async fn run_cloud(path: &PathBuf) -> Result<()> {
+async fn run_cloud(path: &std::path::Path) -> Result<()> {
     let creds = auth::load_credentials()
         .context("Not logged in. Run `pruf login` first to use cloud CI.")?;
 
-    let skills = find_skills(path)?;
+    let skills = discover::skill_files(path)?;
     if skills.is_empty() {
         println!("No SKILL.md files found");
         return Ok(());

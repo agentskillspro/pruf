@@ -2,7 +2,7 @@
 
 use crate::error::{PrufError, Result};
 use crate::token::count_tokens;
-use crate::types::{Skill, SkillMetadata};
+use crate::types::{Frontmatter, Skill, SkillMetadata};
 
 /// Parse a SKILL.md file into a Skill struct
 pub fn parse_skill(content: &str) -> Result<Skill> {
@@ -14,6 +14,18 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
         .and_then(|v| v.as_str().map(|s| s.trim().to_string()))
         .or_else(|| extract_description(&markdown));
     let token_count = count_tokens(&markdown)?;
+    let declared = |key: &str| {
+        metadata
+            .custom
+            .get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
+    };
+    let frontmatter = Frontmatter {
+        present: content.trim_start().starts_with("---"),
+        name: declared("name"),
+        description: declared("description"),
+    };
 
     Ok(Skill {
         name,
@@ -29,6 +41,7 @@ pub fn parse_skill(content: &str) -> Result<Skill> {
         content: markdown,
         metadata,
         token_count,
+        frontmatter,
     })
 }
 

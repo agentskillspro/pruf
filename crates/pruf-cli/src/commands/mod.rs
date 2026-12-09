@@ -4,6 +4,7 @@ pub mod bench;
 pub mod check;
 pub mod ci;
 pub mod compare;
+pub mod doctor;
 pub mod improve;
 pub mod install;
 pub mod leaderboard;

@@ -1,5 +1,6 @@
 ---
 name: example
+description: Demonstrate skill structure with a worked example. Use when the user asks for an example or demo skill.
 author: Test Author
 version: 1.0.0
 triggers:

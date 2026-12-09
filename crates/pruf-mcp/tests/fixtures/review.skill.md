@@ -1,5 +1,6 @@
 ---
 name: code-review
+description: Review pull requests for bugs, security issues and style problems. Use when the user asks to review a PR or a diff.
 author: Test Author
 version: 1.2.0
 triggers:

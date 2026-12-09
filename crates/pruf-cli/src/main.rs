@@ -1,19 +1,56 @@
-//! Pruf CLI - Skill validation and debugging
+//! pruf: find out why your Claude Agent Skill doesn't fire.
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 mod auth;
 mod commands;
+mod discover;
+
+/// Subcommands grouped by what you're trying to do. Kept in sync with
+/// `Commands` by the `help_lists_every_command` test.
+const COMMAND_GROUPS: &str = "\
+Diagnose your skills (offline):
+  doctor       Health-check every skill an agent would see (default)
+  check        Lint SKILL.md files: errors, warnings, quality score
+  lint         Alias for check
+  why-not      Explain why a skill didn't fire for a prompt
+
+Test against your real agent (needs that agent's CLI):
+  trace        Run a skill through an agent and record whether it fired
+  compare      Compare two versions of a skill on the same prompts
+  bench        Measure trigger rate across prompts, models and rival skills
+  improve      Rewrite a skill's description to fire more reliably
+
+Gate in CI:
+  ci           Fail the build on broken or low-quality skills
+
+Use inside Claude:
+  mcp          Serve pruf's tools over MCP (claude mcp add pruf -- pruf mcp)
+
+ClaudeSkillsPro (optional account):
+  search       Search the skill marketplace
+  install      Install a skill
+  update       Update installed skills
+  results      Show a skill's trigger-rate results
+  leaderboard  Show the top skills
+  publish      Publish a skill
+  login        Log in to ClaudeSkillsPro
+  logout       Log out";
 
 #[derive(Parser)]
-#[command(name = "pruf")]
-#[command(author, version, about, long_about = None)]
-#[command(propagate_version = true)]
+#[command(name = "pruf", version, propagate_version = true)]
+#[command(about = "Find out why your Claude Agent Skill doesn't fire, and fix it.")]
+#[command(
+    help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}\n\nOptions:\n{options}{after-help}",
+    before_help = COMMAND_GROUPS,
+    after_help = "Run `pruf` with no arguments to check every skill in this project and ~/.claude/skills.\nDocs: https://pruf.claudeskillspro.com/docs/"
+)]
 struct Cli {
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 
     /// Enable verbose output
     #[arg(short, long, global = true)]
@@ -22,11 +59,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Check/lint SKILL.md files
+    /// Health-check every skill an agent would see: lint, conflicts, next steps
+    Doctor {
+        /// Only check skills under this path (default: project + ~/.claude/skills)
+        path: Option<PathBuf>,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Lint SKILL.md files: errors, warnings, quality score
     Check {
-        /// Path to SKILL.md file(s)
-        #[arg(default_value = ".")]
-        path: PathBuf,
+        /// SKILL.md file or directory (default: project + ~/.claude/skills)
+        path: Option<PathBuf>,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -37,11 +83,10 @@ enum Commands {
         max_tokens: Option<usize>,
     },
 
-    /// Lint SKILL.md files (alias for check)
+    /// Alias for check
     Lint {
-        /// Path to SKILL.md file(s)
-        #[arg(default_value = ".")]
-        path: PathBuf,
+        /// SKILL.md file or directory (default: project + ~/.claude/skills)
+        path: Option<PathBuf>,
 
         /// Output format (text, json)
         #[arg(short, long, default_value = "text")]
@@ -52,7 +97,7 @@ enum Commands {
         max_tokens: Option<usize>,
     },
 
-    /// Trace skill execution
+    /// Run a skill through a real agent CLI and record whether it fired
     Trace {
         /// Path to SKILL.md
         skill: PathBuf,
@@ -73,15 +118,15 @@ enum Commands {
         json: bool,
     },
 
-    /// Diagnose why a skill didn't fire
+    /// Explain why a skill didn't fire for a prompt (offline)
     WhyNot {
-        /// Path to SKILL.md
+        /// SKILL.md file or its directory
         skill: PathBuf,
 
         /// The prompt that should have triggered the skill
         prompt: String,
 
-        /// Check all skills in directory for trigger collisions
+        /// Also check every other installed skill for one that matches the prompt
         #[arg(long)]
         all: bool,
 
@@ -90,7 +135,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Compare two skill versions
+    /// Compare two versions of a skill on the same prompts
     Compare {
         /// Path to skill v1
         v1: PathBuf,
@@ -102,12 +147,16 @@ enum Commands {
         #[arg(short, long)]
         prompts: Option<PathBuf>,
 
+        /// Agent to test on (claude, cursor, codex, opencode, aider, droid)
+        #[arg(short, long, default_value = "claude")]
+        agent: String,
+
         /// Output as JSON
         #[arg(long)]
         json: bool,
     },
 
-    /// Run benchmarks on a skill across prompts and models (with competition)
+    /// Measure trigger rate across prompts, models and rival skills
     Bench {
         /// Path to SKILL.md
         skill: PathBuf,
@@ -145,7 +194,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Auto-improve a skill
+    /// Rewrite a skill's description to fire more reliably
     Improve {
         /// Path to SKILL.md
         skill: PathBuf,
@@ -167,7 +216,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Full CI audit (lint + runtime tests)
+    /// Fail the build on broken or low-quality skills
     Ci {
         /// Path to check
         #[arg(default_value = ".")]
@@ -185,29 +234,29 @@ enum Commands {
         #[arg(long, default_value = "text")]
         format: String,
 
-        /// Run CI in the cloud via pruf.dev
+        /// Run the checks on ClaudeSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
         cloud: bool,
     },
 
-    /// Start MCP server
+    /// Serve pruf's tools over MCP (stdio)
     Mcp {
-        /// Port to listen on
-        #[arg(short, long, default_value = "3333")]
-        port: u16,
+        /// Ignored: the server speaks stdio
+        #[arg(short, long, hide = true)]
+        port: Option<u16>,
     },
 
-    /// Log in to pruf.dev
+    /// Log in to ClaudeSkillsPro
     Login {
         /// API key (prompted interactively if not provided)
         #[arg(long)]
         api_key: Option<String>,
     },
 
-    /// Log out from pruf.dev
+    /// Log out of ClaudeSkillsPro
     Logout,
 
-    /// Publish a skill to pruf.dev
+    /// Publish a skill to the ClaudeSkillsPro marketplace
     Publish {
         /// Path to skill directory or SKILL.md file
         #[arg(default_value = ".")]
@@ -218,7 +267,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Show the skill leaderboard
+    /// Show the top skills on ClaudeSkillsPro
     Leaderboard {
         /// Maximum number of entries to show
         #[arg(short, long, default_value = "20")]
@@ -229,7 +278,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Show evaluation results for a skill
+    /// Show a skill's trigger-rate results on ClaudeSkillsPro
     Results {
         /// Skill name or ID
         skill: String,
@@ -239,7 +288,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Install a skill from pruf.dev
+    /// Install a skill from ClaudeSkillsPro
     Install {
         /// Skill name to install
         name: String,
@@ -249,7 +298,7 @@ enum Commands {
         json: bool,
     },
 
-    /// Search for skills on pruf.dev
+    /// Search the ClaudeSkillsPro skill marketplace
     Search {
         /// Search query
         query: String,
@@ -275,19 +324,40 @@ enum Commands {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    // Initialize logging
+    // Logs go to stderr so stdout stays clean for JSON and MCP.
     let filter = if cli.verbose {
         "pruf=debug"
     } else {
-        "pruf=info"
+        "pruf=warn"
     };
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
 
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    match run(cli.command.unwrap_or(Commands::Doctor {
+        path: None,
+        json: false,
+    }))
+    .await
+    {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            anstream::eprintln!("\x1b[31merror:\x1b[0m {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
 
-    match cli.command {
+/// Run a command. `Ok(false)` means it ran but found failures (exit 1).
+async fn run(command: Commands) -> Result<bool> {
+    let ok = |r: Result<()>| r.map(|()| true);
+    match command {
+        Commands::Doctor { path, json } => commands::doctor::run(path, json).await,
         Commands::Check {
             path,
             format,
@@ -304,19 +374,20 @@ async fn main() -> Result<()> {
             agent,
             model,
             json,
-        } => commands::trace::run(skill, prompt, agent, model, json).await,
+        } => ok(commands::trace::run(skill, prompt, agent, model, json).await),
         Commands::WhyNot {
             skill,
             prompt,
             all,
             json,
-        } => commands::why_not::run(skill, prompt, all, json).await,
+        } => ok(commands::why_not::run(skill, prompt, all, json).await),
         Commands::Compare {
             v1,
             v2,
             prompts,
+            agent,
             json,
-        } => commands::compare::run(v1, v2, prompts, json).await,
+        } => ok(commands::compare::run(v1, v2, prompts, agent, json).await),
         Commands::Bench {
             skill,
             prompt,
@@ -327,27 +398,25 @@ async fn main() -> Result<()> {
             skills_dir,
             compete_with,
             json,
-        } => {
-            commands::bench::run(
-                skill,
-                prompt,
-                prompts,
-                iterations,
-                harness,
-                models,
-                skills_dir,
-                compete_with,
-                json,
-            )
-            .await
-        }
+        } => ok(commands::bench::run(
+            skill,
+            prompt,
+            prompts,
+            iterations,
+            harness,
+            models,
+            skills_dir,
+            compete_with,
+            json,
+        )
+        .await),
         Commands::Improve {
             skill,
             dry_run,
             apply,
             prompts,
             json,
-        } => commands::improve::run(skill, dry_run, apply, prompts, json).await,
+        } => ok(commands::improve::run(skill, dry_run, apply, prompts, json).await),
         Commands::Ci {
             path,
             threshold,
@@ -355,14 +424,38 @@ async fn main() -> Result<()> {
             format,
             cloud,
         } => commands::ci::run(path, threshold, harness, format, cloud).await,
-        Commands::Mcp { port } => commands::mcp::run(port).await,
-        Commands::Login { api_key } => commands::login::run(api_key).await,
-        Commands::Logout => commands::logout::run().await,
-        Commands::Publish { path, json } => commands::publish::run(path, json).await,
-        Commands::Leaderboard { limit, json } => commands::leaderboard::run(limit, json).await,
-        Commands::Results { skill, json } => commands::results::run(skill, json).await,
-        Commands::Install { name, json } => commands::install::run(name, json).await,
-        Commands::Search { query, json, limit } => commands::search::run(query, json, limit).await,
-        Commands::Update { name, json } => commands::update::run(name, json).await,
+        Commands::Mcp { port } => ok(commands::mcp::run(port).await),
+        Commands::Login { api_key } => ok(commands::login::run(api_key).await),
+        Commands::Logout => ok(commands::logout::run().await),
+        Commands::Publish { path, json } => ok(commands::publish::run(path, json).await),
+        Commands::Leaderboard { limit, json } => ok(commands::leaderboard::run(limit, json).await),
+        Commands::Results { skill, json } => ok(commands::results::run(skill, json).await),
+        Commands::Install { name, json } => ok(commands::install::run(name, json).await),
+        Commands::Search { query, json, limit } => {
+            ok(commands::search::run(query, json, limit).await)
+        }
+        Commands::Update { name, json } => ok(commands::update::run(name, json).await),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn help_lists_every_command() {
+        for sub in Cli::command().get_subcommands() {
+            let name = sub.get_name();
+            assert!(
+                COMMAND_GROUPS.contains(&format!("  {name} ")),
+                "`{name}` missing from COMMAND_GROUPS"
+            );
+        }
+    }
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
     }
 }

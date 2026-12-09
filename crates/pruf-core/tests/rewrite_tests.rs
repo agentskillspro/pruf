@@ -26,6 +26,7 @@ fn make_skill(description: &str, triggers: &[&str], content: Option<&str>) -> Sk
             ..Default::default()
         },
         token_count: 10,
+        frontmatter: Default::default(),
     }
 }
 

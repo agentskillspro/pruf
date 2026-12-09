@@ -7,7 +7,13 @@ use pruf_core::{
 use pruf_harness::{HarnessConfig, HarnessType};
 use std::path::{Path, PathBuf};
 
-pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool) -> Result<()> {
+pub async fn run(
+    v1: PathBuf,
+    v2: PathBuf,
+    prompts: Option<PathBuf>,
+    agent: String,
+    json: bool,
+) -> Result<()> {
     // 1. Read and parse both skills
     let content_v1 = std::fs::read_to_string(&v1)
         .with_context(|| format!("Failed to read skill v1: {}", v1.display()))?;
@@ -39,13 +45,14 @@ pub async fn run(v1: PathBuf, v2: PathBuf, prompts: Option<PathBuf>, json: bool)
 
     // 4. Execute both skills against prompts if provided
     let (v1_results, v2_results) = if !test_prompts.is_empty() {
-        let harness_type: HarnessType = "claude".parse().unwrap();
-        let config = HarnessConfig::default();
-        let harness = pruf_harness::create_harness(harness_type, config);
+        let harness_type: HarnessType = agent
+            .parse()
+            .with_context(|| format!("Unknown agent: {agent}"))?;
+        let harness = pruf_harness::create_harness(harness_type, HarnessConfig::default());
 
         if !harness.is_available().await {
             anyhow::bail!(
-                "Harness 'claude' is not available. Make sure the binary is installed and in your PATH."
+                "The {agent} CLI is not available. Install it and make sure it's on your PATH."
             );
         }
 

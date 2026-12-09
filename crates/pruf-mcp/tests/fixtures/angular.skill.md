@@ -1,5 +1,6 @@
 ---
 name: angular-component
+description: Generate Angular components, services and modules with the Angular CLI. Use when the user asks to create Angular components.
 version: 0.5.0
 triggers:
   - angular

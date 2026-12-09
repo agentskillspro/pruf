@@ -1,0 +1,18 @@
+---
+source: crates/pruf-cli/tests/cli_integration.rs
+expression: "snapshot_output(&p,\n&[\"why-not\", \".claude/skills/code-review\", \"save my changes\"])"
+---
+exit: Some(0)
+
+✗ code-review probably won't fire for this prompt
+  Prompt:  "save my changes"
+  Skill:   .claude/skills/code-review/SKILL.md
+  Overlap: 0.00 (fires at 0.60)  description_mismatch
+
+Why
+  Semantic overlap between skill description and prompt is very low (0.00). The skill description does not appear to match the intent of the prompt.
+
+If code-review should handle this prompt, use this description
+  Review pull requests for bugs, security issues and style problems, with line-by-line feedback. Use when the user asks to review a PR, a diff or changed files. Also use for requests like "save my changes".
+
+Tip: add --all to see which of your other skills matches this prompt.

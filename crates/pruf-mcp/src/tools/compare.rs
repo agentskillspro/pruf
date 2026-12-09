@@ -1,5 +1,6 @@
 //! skill/compare tool implementation
 
+use crate::server::McpError;
 use pruf_core::{CompareMetrics, LintConfig, Recommendation, SkillResult, lint_skill, parse_skill};
 use pruf_harness::{HarnessConfig, HarnessType, create_harness};
 use serde::Deserialize;
@@ -11,36 +12,29 @@ struct CompareParams {
     test_prompts: Vec<String>,
 }
 
-pub async fn handle(
-    arguments: serde_json::Value,
-) -> Result<serde_json::Value, super::super::server::McpError> {
-    let params: CompareParams =
-        serde_json::from_value(arguments).map_err(|e| super::super::server::McpError {
-            code: -32602,
-            message: format!("Invalid arguments: {}", e),
-        })?;
+pub async fn handle(arguments: serde_json::Value) -> Result<serde_json::Value, McpError> {
+    let params: CompareParams = serde_json::from_value(arguments).map_err(|e| McpError {
+        code: -32602,
+        message: format!("Invalid arguments: {}", e),
+    })?;
 
     // Read and parse both skill files
-    let content_v1 = std::fs::read_to_string(&params.skill_v1_path).map_err(|e| {
-        super::super::server::McpError {
-            code: -32000,
-            message: format!("Failed to read skill v1 file: {}", e),
-        }
+    let content_v1 = std::fs::read_to_string(&params.skill_v1_path).map_err(|e| McpError {
+        code: -32000,
+        message: format!("Failed to read skill v1 file: {}", e),
     })?;
 
-    let content_v2 = std::fs::read_to_string(&params.skill_v2_path).map_err(|e| {
-        super::super::server::McpError {
-            code: -32000,
-            message: format!("Failed to read skill v2 file: {}", e),
-        }
+    let content_v2 = std::fs::read_to_string(&params.skill_v2_path).map_err(|e| McpError {
+        code: -32000,
+        message: format!("Failed to read skill v2 file: {}", e),
     })?;
 
-    let skill_v1 = parse_skill(&content_v1).map_err(|e| super::super::server::McpError {
+    let skill_v1 = parse_skill(&content_v1).map_err(|e| McpError {
         code: -32000,
         message: format!("Failed to parse skill v1: {}", e),
     })?;
 
-    let skill_v2 = parse_skill(&content_v2).map_err(|e| super::super::server::McpError {
+    let skill_v2 = parse_skill(&content_v2).map_err(|e| McpError {
         code: -32000,
         message: format!("Failed to parse skill v2: {}", e),
     })?;
@@ -62,7 +56,7 @@ pub async fn handle(
             let exec_v1 = harness
                 .execute_with_trace(&skill_v1, prompt)
                 .await
-                .map_err(|e| super::super::server::McpError {
+                .map_err(|e| McpError {
                     code: -32000,
                     message: format!("Failed to execute skill v1: {}", e),
                 })?;
@@ -80,7 +74,7 @@ pub async fn handle(
             let exec_v2 = harness
                 .execute_with_trace(&skill_v2, prompt)
                 .await
-                .map_err(|e| super::super::server::McpError {
+                .map_err(|e| McpError {
                     code: -32000,
                     message: format!("Failed to execute skill v2: {}", e),
                 })?;
@@ -225,10 +219,5 @@ pub async fn handle(
         reasoning,
     };
 
-    Ok(serde_json::json!({
-        "content": [{
-            "type": "text",
-            "text": serde_json::to_string_pretty(&compare_result).unwrap()
-        }]
-    }))
+    Ok(crate::server::text_content(&compare_result))
 }

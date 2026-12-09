@@ -1,5 +1,6 @@
 ---
 name: git-commit
+description: Write conventional git commit messages from staged changes. Use when the user asks to commit or save changes.
 author: Pruf Team
 version: 2.0.0
 triggers:

@@ -1,13 +1,29 @@
 //! Token counting
 
-use crate::error::{PrufError, Result};
+use crate::error::Result;
 
-/// Count tokens in text using tiktoken (cl100k_base encoding)
+/// Count tokens in text using tiktoken (cl100k_base encoding).
+///
+/// The encoder is built once and reused. Without the `tiktoken` feature this
+/// falls back to [`estimate_tokens`].
+#[cfg(feature = "tiktoken")]
 pub fn count_tokens(text: &str) -> Result<usize> {
-    // Use tiktoken with cl100k_base (GPT-4 encoding)
-    let bpe = tiktoken_rs::cl100k_base().map_err(|e| PrufError::TokenCount(e.to_string()))?;
+    use crate::error::PrufError;
+    use std::sync::OnceLock;
+
+    static BPE: OnceLock<std::result::Result<tiktoken_rs::CoreBPE, String>> = OnceLock::new();
+    let bpe = BPE
+        .get_or_init(|| tiktoken_rs::cl100k_base().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| PrufError::TokenCount(e.clone()))?;
 
     Ok(bpe.encode_with_special_tokens(text).len())
+}
+
+/// Count tokens in text (estimate; built without the `tiktoken` feature).
+#[cfg(not(feature = "tiktoken"))]
+pub fn count_tokens(text: &str) -> Result<usize> {
+    Ok(estimate_tokens(text))
 }
 
 /// Estimate tokens without loading the full encoder (faster but less accurate)

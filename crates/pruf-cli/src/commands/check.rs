@@ -1,109 +1,123 @@
 //! Check/lint command
 
+use anstream::println;
 use anyhow::Result;
-use pruf_core::{LintConfig, lint_skill, parse_skill};
+use pruf_core::{LintConfig, LintResult, lint_skill, parse_skill};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-pub async fn run(path: PathBuf, format: String, max_tokens: Option<usize>) -> Result<()> {
-    let skills = find_skills(&path)?;
+use crate::discover;
 
-    if skills.is_empty() {
-        println!("No SKILL.md files found in {:?}", path);
-        return Ok(());
+/// Lint outcome for one SKILL.md file.
+#[derive(Debug, Serialize)]
+pub struct FileReport {
+    pub path: PathBuf,
+    pub name: Option<String>,
+    /// Set when the file couldn't be read or parsed.
+    pub parse_error: Option<String>,
+    #[serde(flatten)]
+    pub lint: Option<LintResult>,
+}
+
+impl FileReport {
+    pub fn valid(&self) -> bool {
+        self.lint.as_ref().is_some_and(|l| l.valid)
     }
+
+    pub fn quality(&self) -> u8 {
+        self.lint.as_ref().map_or(0, |l| l.quality_score)
+    }
+}
+
+/// Read, parse and lint one file. Never fails: problems become a report.
+pub fn lint_file(path: &Path, config: &LintConfig) -> FileReport {
+    let parsed = std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|c| parse_skill(&c).map_err(|e| e.to_string()));
+    match parsed {
+        Ok(skill) => FileReport {
+            path: path.to_path_buf(),
+            lint: Some(lint_skill(&skill, config)),
+            name: Some(skill.name),
+            parse_error: None,
+        },
+        Err(e) => FileReport {
+            path: path.to_path_buf(),
+            name: None,
+            parse_error: Some(e),
+            lint: None,
+        },
+    }
+}
+
+/// Returns whether every skill passed.
+pub async fn run(path: Option<PathBuf>, format: String, max_tokens: Option<usize>) -> Result<bool> {
+    let skills = match &path {
+        Some(p) => discover::skill_files(p)?,
+        None => {
+            let cwd = std::env::current_dir()?;
+            discover::installed(&cwd, dirs::home_dir().as_deref())
+                .into_iter()
+                .map(|f| f.path)
+                .collect()
+        }
+    };
 
     let mut config = LintConfig::default();
     if let Some(mt) = max_tokens {
         config.max_tokens = mt;
     }
-    let mut all_valid = true;
 
-    for skill_path in &skills {
-        let content = std::fs::read_to_string(skill_path)?;
-        let skill = parse_skill(&content)?;
-        let result = lint_skill(&skill, &config);
+    let reports: Vec<FileReport> = skills.iter().map(|p| lint_file(p, &config)).collect();
+    let all_valid = reports.iter().all(FileReport::valid);
 
-        if !result.valid {
-            all_valid = false;
-        }
-
-        if format == "json" {
-            println!("{}", serde_json::to_string_pretty(&result)?);
-        } else {
-            print_result(skill_path, &skill.name, &result);
-        }
+    if format == "json" {
+        println!("{}", serde_json::to_string_pretty(&reports)?);
+        return Ok(all_valid);
     }
 
-    if !all_valid {
-        std::process::exit(1);
+    if reports.is_empty() {
+        let where_ = path.map_or_else(
+            || "the project or ~/.claude/skills".to_string(),
+            |p| p.display().to_string(),
+        );
+        println!("No SKILL.md files found in {where_}.");
+        return Ok(true);
     }
 
-    Ok(())
+    for report in &reports {
+        print_report(report);
+    }
+    Ok(all_valid)
 }
 
-fn find_skills(path: &PathBuf) -> Result<Vec<PathBuf>> {
-    let mut skills = Vec::new();
+fn print_report(report: &FileReport) {
+    let path = report.path.display();
+    let Some(result) = &report.lint else {
+        println!("\n\x1b[31mFAIL\x1b[0m {path}");
+        println!(
+            "  \x1b[31mERROR\x1b[0m [parse]: {}",
+            report.parse_error.as_deref().unwrap_or("unknown error")
+        );
+        return;
+    };
 
-    if path.is_file() {
-        if path.file_name().is_some_and(|n| n == "SKILL.md") {
-            skills.push(path.clone());
-        }
-    } else if path.is_dir() {
-        // Look for SKILL.md files recursively
-        for entry in walkdir(path)? {
-            if entry.file_name().is_some_and(|n| n == "SKILL.md") {
-                skills.push(entry);
-            }
-        }
-    }
-
-    Ok(skills)
-}
-
-fn walkdir(path: &PathBuf) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-
-    for entry in std::fs::read_dir(path)? {
-        let entry = entry?;
-        let entry_path = entry.path();
-
-        if entry_path.is_dir() {
-            // Skip hidden directories and common non-skill directories
-            let name = entry_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
-            if !name.starts_with('.') && name != "node_modules" && name != "target" {
-                files.extend(walkdir(&entry_path)?);
-            }
-        } else {
-            files.push(entry_path);
-        }
-    }
-
-    Ok(files)
-}
-
-fn print_result(path: &Path, name: &str, result: &pruf_core::LintResult) {
-    let status = if result.valid { "PASS" } else { "FAIL" };
-    let status_color = if result.valid { "\x1b[32m" } else { "\x1b[31m" };
-
+    let (status, color) = if result.valid {
+        ("PASS", "\x1b[32m")
+    } else {
+        ("FAIL", "\x1b[31m")
+    };
     println!(
-        "\n{}{}\x1b[0m {} ({})",
-        status_color,
-        status,
-        name,
-        path.display()
+        "\n{color}{status}\x1b[0m {} ({path})",
+        report.name.as_deref().unwrap_or("?")
     );
     println!(
         "  Tokens: {} | Quality: {}/100",
         result.token_count, result.quality_score
     );
-
     for error in &result.errors {
         println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
     }
-
     for warning in &result.warnings {
         println!(
             "  \x1b[33mWARN\x1b[0m  [{}]: {}",

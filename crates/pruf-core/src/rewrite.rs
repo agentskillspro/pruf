@@ -213,6 +213,7 @@ mod tests {
                 ..Default::default()
             },
             token_count: 10,
+            frontmatter: Default::default(),
         }
     }
 

@@ -25,6 +25,7 @@
 //! ```
 
 pub mod competition;
+pub mod diagnose;
 pub mod error;
 pub mod lint;
 pub mod parser;
@@ -35,6 +36,7 @@ pub mod trace;
 pub mod types;
 
 pub use competition::{SkillArena, SkillChoice};
+pub use diagnose::{Competitor, Conflict, find_conflicts, why_not};
 pub use error::PrufError;
 pub use lint::{LintConfig, LintResult, lint_skill};
 pub use parser::parse_skill;
@@ -43,5 +45,5 @@ pub use scoring::{overlap_above_threshold, semantic_overlap, skill_overlap};
 pub use token::count_tokens;
 pub use types::{
     CompareMetrics, CompareResult, DecisionNode, DecisionOutcome, DiagnoseResult, FailureMode,
-    Recommendation, Skill, SkillMetadata, SkillResult, TraceResult,
+    Frontmatter, Recommendation, Skill, SkillMetadata, SkillResult, TraceResult,
 };
