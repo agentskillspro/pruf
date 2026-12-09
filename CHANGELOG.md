@@ -6,6 +6,17 @@ All notable changes to pruf are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
+  and writes a job summary table of every skill.
+- `pruf ci --summary <file>` appends a markdown summary (used for
+  `$GITHUB_STEP_SUMMARY`).
+- Container image `ghcr.io/agentskillspro/pruf` (static binary, non-root),
+  for CI systems without Node or Rust and for air-gapped machines.
+- `pruf search --like <skill>`: marketplace skills that compete with yours.
+- `pruf submit <github-repo>`: ask AgentSkillsPro to crawl a repo and list
+  the skills that pass pruf (needs an account).
+
 ## [0.1.0]
 
 First public release.

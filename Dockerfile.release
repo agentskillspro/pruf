@@ -1,0 +1,9 @@
+# Release image: wraps the static binaries the release workflow already built
+# (dist/<arch>/pruf), so the image is byte-for-byte the released binary.
+FROM alpine:3
+ARG TARGETARCH
+RUN adduser -D -u 10001 pruf
+COPY dist/${TARGETARCH}/pruf /usr/local/bin/pruf
+USER pruf
+WORKDIR /work
+ENTRYPOINT ["pruf"]

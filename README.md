@@ -30,6 +30,7 @@ It ends with the next command to run.
 npx @agentskillspro/pruf                 # run without installing
 cargo install pruf                        # from crates.io
 curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/install.sh | sh
+docker run --rm -v "$PWD:/work" ghcr.io/agentskillspro/pruf
 ```
 
 Prebuilt binaries for Linux (static), macOS and Windows are on the
@@ -89,11 +90,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npx -y @agentskillspro/pruf ci . --format github --threshold 80
+      - uses: agentskillspro/pruf@v0
+        with:
+          threshold: 80
 ```
 
-Failing skills show up as annotations on the pull request, and the job exits
-non-zero. See [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
+Problems show up as annotations on the pull request's diff, the job summary
+gets a table of every skill, and the job fails when a skill won't load or
+scores below the threshold. Other CI systems:
+`npx -y @agentskillspro/pruf ci . --threshold 80`. See
+[CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
+
+### "Run it where there's no Node or Rust, or no internet"
+
+```sh
+docker run --rm -v "$PWD:/work" ghcr.io/agentskillspro/pruf ci . --threshold 80
+```
+
+A small (about 30 MB) image with the static binary. Checking, `why-not` and CI never touch
+the network, so it works air-gapped; `trace` and `bench` use whichever Claude
+Code install and model endpoint you point them at.
 
 ### "Does it actually fire in Claude Code?"
 
@@ -125,19 +141,29 @@ This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
 `skill_compare` tools. There's also a [skill](skill/SKILL.md) you can drop
 into `.claude/skills/pruf/`.
 
+### "Is someone else's skill going to steal my prompts?"
+
+```sh
+pruf search --like .claude/skills/my-skill
+```
+
+Lists skills on the AgentSkillsPro marketplace whose descriptions overlap
+yours, so you can make yours name the task only it does. No account needed.
+
 ### "Share or install skills" (optional AgentSkillsPro account)
 
 ```sh
 pruf search "code review"         # no account needed
 pruf install code-review
-pruf login                        # only for publishing and cloud CI
+pruf login                        # only for publishing, submitting and cloud CI
 pruf publish .claude/skills/my-skill
+pruf submit https://github.com/you/your-skills
 ```
 
 Everything above works without an account. Logging in to
-[AgentSkillsPro](https://www.agentskillspro.com) adds publishing, trigger-rate
-results and leaderboards, and running CI in the cloud. See
-[Cloud](https://pruf.agentskillspro.com/docs/cloud/).
+[AgentSkillsPro](https://www.agentskillspro.com) adds publishing skills,
+submitting a GitHub repo for the marketplace to crawl, and running CI in the
+cloud. See [Cloud](https://pruf.agentskillspro.com/docs/cloud/).
 
 ## Docs
 

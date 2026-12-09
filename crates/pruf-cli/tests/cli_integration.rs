@@ -424,3 +424,18 @@ fn snapshot_ci_github() {
     let p = Project::new();
     insta::assert_snapshot!(snapshot_output(&p, &["ci", ".", "--format", "github"]));
 }
+
+#[test]
+fn ci_writes_a_markdown_summary() {
+    let p = Project::new();
+    let summary = p.path().join("summary.md");
+    std::fs::write(&summary, "existing\n").unwrap();
+    p.pruf()
+        .args(["ci", ".claude", "--format", "github", "--summary"])
+        .arg(&summary)
+        .assert()
+        .code(1);
+    let md = std::fs::read_to_string(&summary).unwrap();
+    assert!(md.starts_with("existing\n"), "summary must be appended");
+    insta::assert_snapshot!(md.trim_start_matches("existing\n"));
+}

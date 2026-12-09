@@ -17,10 +17,11 @@ pub async fn run(
     format: String,
     cloud: bool,
     timeout: std::time::Duration,
+    summary: Option<PathBuf>,
 ) -> Result<bool> {
     let github_fmt = format == "github";
     if cloud {
-        return run_cloud(&path, threshold, harness_name, github_fmt, timeout).await;
+        return run_cloud(&path, threshold, harness_name, github_fmt, timeout, summary).await;
     }
 
     if !github_fmt {
@@ -32,6 +33,9 @@ pub async fn run(
 
     if skills.is_empty() {
         println!("No SKILL.md files found in {}", path.display());
+        if let Some(file) = &summary {
+            write_summary(file, &[], threshold)?;
+        }
         return Ok(true);
     }
 
@@ -39,6 +43,7 @@ pub async fn run(
     let mut all_passed = true;
     let mut total_score = 0u32;
     let mut parsed = Vec::new();
+    let mut rows = Vec::new();
 
     // Lint phase
     for skill_path in &skills {
@@ -49,6 +54,7 @@ pub async fn run(
 
         let passed = report.valid() && report.quality() >= threshold;
         all_passed &= passed;
+        rows.push(SummaryRow::from_report(&report, &file, passed));
 
         let Some(result) = &report.lint else {
             let err = report.parse_error.as_deref().unwrap_or("unknown error");
@@ -194,7 +200,107 @@ pub async fn run(
         );
     }
 
+    if let Some(file) = &summary {
+        write_summary(file, &rows, threshold)?;
+    }
+
     Ok(all_passed)
+}
+
+/// One skill in the markdown summary.
+#[derive(Debug)]
+struct SummaryRow {
+    passed: bool,
+    has_warnings: bool,
+    name: String,
+    path: String,
+    quality: Option<u8>,
+    tokens: Option<usize>,
+    issue: Option<(String, String)>,
+}
+
+impl SummaryRow {
+    fn from_report(report: &check::FileReport, path: &str, passed: bool) -> Self {
+        let lint = report.lint.as_ref();
+        let issue = match (lint, &report.parse_error) {
+            (_, Some(e)) => Some(("parse".to_string(), e.clone())),
+            (Some(l), None) => l
+                .errors
+                .first()
+                .map(|e| (e.code.clone(), e.message.clone()))
+                .or_else(|| {
+                    l.warnings
+                        .first()
+                        .map(|w| (w.code.clone(), w.message.clone()))
+                }),
+            (None, None) => None,
+        };
+        Self {
+            passed,
+            has_warnings: lint.is_some_and(|l| !l.warnings.is_empty()),
+            name: report.name.clone().unwrap_or_else(|| path.to_string()),
+            path: path.to_string(),
+            quality: lint.map(|l| l.quality_score),
+            tokens: lint.map(|l| l.token_count),
+            issue,
+        }
+    }
+}
+
+/// Append a markdown summary (for `$GITHUB_STEP_SUMMARY`) to `file`.
+fn write_summary(file: &std::path::Path, rows: &[SummaryRow], threshold: u8) -> Result<()> {
+    use std::io::Write;
+    let passing = rows.iter().filter(|r| r.passed).count();
+    let mut md = String::new();
+    if rows.is_empty() {
+        md.push_str("### pruf: no SKILL.md files found\n");
+    } else {
+        md.push_str(&format!(
+            "### pruf: {passing} of {} skill{} pass (quality threshold {threshold})\n\n",
+            rows.len(),
+            if rows.len() == 1 { "" } else { "s" }
+        ));
+        md.push_str("| | Skill | Quality | Tokens | Top issue |\n|---|---|---:|---:|---|\n");
+        for r in rows {
+            let mark = match (r.passed, r.has_warnings) {
+                (false, _) => "❌",
+                (true, true) => "⚠️",
+                (true, false) => "✅",
+            };
+            let num = |v: Option<String>| v.unwrap_or_else(|| "-".into());
+            let issue = r
+                .issue
+                .as_ref()
+                .map(|(code, msg)| format!("`{code}` {}", md_cell(msg)))
+                .unwrap_or_default();
+            md.push_str(&format!(
+                "| {mark} | {} <br><sub>`{}`</sub> | {} | {} | {issue} |\n",
+                md_cell(&r.name),
+                md_cell(&r.path),
+                num(r.quality.map(|q| q.to_string())),
+                num(r.tokens.map(|t| t.to_string())),
+            ));
+        }
+        if passing < rows.len() {
+            md.push_str(
+                "\nSee what each code means at <https://pruf.agentskillspro.com/lint/>. \
+                 Run `pruf why-not <skill> \"<prompt>\"` to see why a skill doesn't fire.\n",
+            );
+        }
+    }
+    md.push('\n');
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .with_context(|| format!("couldn't write the summary to {}", file.display()))?;
+    f.write_all(md.as_bytes())?;
+    Ok(())
+}
+
+/// Make text safe inside a markdown table cell.
+fn md_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace(['\n', '\r'], " ")
 }
 
 /// Escape a GitHub Actions workflow-command message.
@@ -212,6 +318,7 @@ async fn run_cloud(
     harness: Option<String>,
     github_fmt: bool,
     timeout: std::time::Duration,
+    summary: Option<PathBuf>,
 ) -> Result<bool> {
     use crate::api::{CiJobRequest, Client, SkillInput};
 
@@ -357,6 +464,35 @@ async fn run_cloud(
                 }
             }
         }
+    }
+    if let Some(file) = &summary {
+        let rows: Vec<SummaryRow> = job
+            .results
+            .iter()
+            .map(|r| SummaryRow {
+                passed: r.passed,
+                has_warnings: !r.warnings.is_empty(),
+                name: r.name.clone().unwrap_or_else(|| r.path.clone()),
+                path: r.path.clone(),
+                quality: r.parse_error.is_none().then_some(r.quality_score),
+                tokens: r.parse_error.is_none().then_some(r.token_count),
+                issue: r
+                    .parse_error
+                    .clone()
+                    .map(|e| ("parse".to_string(), e))
+                    .or_else(|| {
+                        r.errors
+                            .first()
+                            .map(|e| (e.code.clone(), e.message.clone()))
+                    })
+                    .or_else(|| {
+                        r.warnings
+                            .first()
+                            .map(|w| (w.code.clone(), w.message.clone()))
+                    }),
+            })
+            .collect();
+        write_summary(file, &rows, threshold)?;
     }
     Ok(job
         .passed

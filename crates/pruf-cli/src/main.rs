@@ -32,12 +32,13 @@ Use inside Claude:
   mcp          Serve pruf's tools over MCP (claude mcp add pruf -- pruf mcp)
 
 AgentSkillsPro (optional account):
-  search       Search the skill marketplace
+  search       Search the skill marketplace (--like <skill>: skills that compete with yours)
   install      Install a skill
   update       Update installed skills
   results      Show a skill's trigger-rate results
   leaderboard  Show the top skills
   publish      Publish a skill
+  submit       Ask AgentSkillsPro to list skills from a GitHub repo
   login        Log in to AgentSkillsPro
   logout       Log out";
 
@@ -242,6 +243,10 @@ enum Commands {
         /// With --cloud: seconds to wait for the job
         #[arg(long, default_value = "900", requires = "cloud")]
         timeout: u64,
+
+        /// Also append a markdown summary to this file (e.g. $GITHUB_STEP_SUMMARY)
+        #[arg(long, value_name = "FILE")]
+        summary: Option<PathBuf>,
     },
 
     /// Serve pruf's tools over MCP (stdio)
@@ -332,13 +337,31 @@ enum Commands {
     },
 
     /// Search the AgentSkillsPro skill marketplace
+    #[command(
+        after_help = "Find skills that compete with yours: pruf search --like .claude/skills/my-skill"
+    )]
     Search {
         /// Search query
-        query: String,
+        #[arg(required_unless_present = "like")]
+        query: Option<String>,
+
+        /// Find marketplace skills that compete with this skill (SKILL.md or its folder)
+        #[arg(long, value_name = "SKILL", conflicts_with = "query")]
+        like: Option<PathBuf>,
 
         /// Maximum number of results
         #[arg(short, long, default_value = "10")]
         limit: usize,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Ask AgentSkillsPro to crawl a public GitHub repo and list its skills
+    Submit {
+        /// GitHub repository URL, e.g. https://github.com/owner/repo
+        repo: String,
 
         /// Output as JSON
         #[arg(long)]
@@ -457,6 +480,7 @@ async fn run(command: Commands) -> Result<bool> {
             format,
             cloud,
             timeout,
+            summary,
         } => {
             commands::ci::run(
                 path,
@@ -465,6 +489,7 @@ async fn run(command: Commands) -> Result<bool> {
                 format,
                 cloud,
                 std::time::Duration::from_secs(timeout),
+                summary,
             )
             .await
         }
@@ -500,9 +525,17 @@ async fn run(command: Commands) -> Result<bool> {
             project,
             json,
         } => ok(commands::install::run(name, project, json).await),
-        Commands::Search { query, json, limit } => {
-            ok(commands::search::run(query, json, limit).await)
-        }
+        Commands::Search {
+            query,
+            like,
+            json,
+            limit,
+        } => ok(match (like, query) {
+            (Some(skill), _) => commands::search::like(skill, json, limit).await,
+            (None, Some(q)) => commands::search::run(q, json, limit).await,
+            (None, None) => unreachable!("clap requires a query or --like"),
+        }),
+        Commands::Submit { repo, json } => ok(commands::submit::run(repo, json).await),
         Commands::Update { name, json } => ok(commands::update::run(name, json).await),
     }
 }

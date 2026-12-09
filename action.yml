@@ -1,0 +1,69 @@
+name: pruf
+description: Stop broken Claude Agent Skills reaching main. Annotates the PR and writes a summary of every SKILL.md.
+author: AgentSkillsPro
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  path:
+    description: Directory (or SKILL.md) to check.
+    default: "."
+  threshold:
+    description: Minimum quality score (0-100) for a skill to pass.
+    default: "70"
+  version:
+    description: >
+      pruf version from npm (e.g. 0.1.0), "latest", or "source" to build this
+      checkout of the action with cargo.
+    default: latest
+  cloud:
+    description: Run the checks on AgentSkillsPro instead of on the runner (needs api-key).
+    default: "false"
+  api-key:
+    description: AgentSkillsPro API key, only for cloud. Pass it from a secret.
+    required: false
+
+outputs:
+  summary:
+    description: Path to the markdown summary pruf wrote (also added to the job summary).
+    value: ${{ steps.check.outputs.summary }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install pruf
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        if [ "$VERSION" = "source" ]; then
+          cargo build --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --bin pruf
+          echo "PRUF_CMD=$GITHUB_ACTION_PATH/target/release/pruf" >> "$GITHUB_ENV"
+        else
+          echo "PRUF_CMD=npx -y @agentskillspro/pruf@$VERSION" >> "$GITHUB_ENV"
+        fi
+
+    - name: Check skills
+      id: check
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        THRESHOLD: ${{ inputs.threshold }}
+        CLOUD: ${{ inputs.cloud }}
+        PRUF_API_KEY: ${{ inputs.api-key }}
+      run: |
+        summary="$(mktemp "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX.md")"
+        echo "summary=$summary" >> "$GITHUB_OUTPUT"
+        args=(ci "$INPUT_PATH" --format github --threshold "$THRESHOLD" --summary "$summary")
+        if [ "$CLOUD" = "true" ]; then
+          args+=(--cloud)
+        fi
+        status=0
+        # PRUF_CMD may be "npx -y <pkg>", so it is split into words on purpose.
+        # shellcheck disable=SC2086
+        $PRUF_CMD "${args[@]}" || status=$?
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$status"
