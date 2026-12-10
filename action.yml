@@ -1,4 +1,4 @@
-name: pruf
+name: pruf skill check
 description: Stop broken Claude Agent Skills reaching main. Annotates the PR and writes a summary of every SKILL.md.
 author: AgentSkillsPro
 branding:
