@@ -20,9 +20,10 @@ FAIL Deploy helper (.claude/skills/no-frontmatter/SKILL.md)
   ERROR [E005]: No YAML frontmatter (required by the Agent Skills spec)
          fix: Start SKILL.md with:
               ---
-              name: no-frontmatter
+              name: deploy-helper
               description: <what it does>. Use when <the requests it should handle>.
               ---
+              and rename the directory to deploy-helper (or keep it and use name: no-frontmatter)
   ERROR [E002]: No `description` in frontmatter (required by the spec; agents match prompts against it)
 
 PASS pdf-tables (.claude/skills/pdf-tables/SKILL.md)

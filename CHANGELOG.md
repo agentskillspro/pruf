@@ -26,10 +26,26 @@ All notable changes to pruf are documented here. The format follows
   `--include-sensitive-files`; `install --force`, `update --force`.
 - `bench` negative prompts (`!prompt` in a prompts file) with false
   positives reported separately.
+- Agents can drive pruf by default: `--json` on every command (including
+  `check`, `lint` and `ci`), JSON error objects (`{"error":{"message","kind"}}`),
+  a "For scripts and agents" section in `--help`, a pinned GitHub Actions job
+  in `ci --help`, and a `fix` on every lint finding.
+- Codex skills: `.agents/skills` (project and parent directories),
+  `~/.agents/skills` and `~/.codex/skills` are discovered alongside
+  `.claude/skills`.
+- MCP tool annotations: `skill_audit` and `skill_diagnose` are read-only, so
+  clients such as `codex exec` run them without an approval prompt.
+- The bundled skill moved to `skills/pruf/SKILL.md` and is written for agents
+  (Claude Code and Codex).
 
 ### Changed
-- `why-not` reports a lexical overlap against pruf's match threshold instead
-  of claiming when Claude fires, and gives its own verdict for a skill that
+- `why-not` scores how many of the prompt's key words the skill's name and
+  description use, and lists the missing ones. Adding words never lowers the
+  score, so fixing a description never means deleting what it covers (the old
+  cosine score rewarded trimming). pruf's custom `triggers` field no longer
+  counts. `skill_audit` over MCP is static only (use `skill_trace`).
+- `why-not` reports against pruf's match threshold instead of claiming when
+  Claude fires, and gives its own verdict for a skill that
   fails pruf's checks or sets `disable-model-invocation: true`.
 - Lint messages say which rules are the Agent Skills spec and which are pruf
   policy. E006 also rejects leading, trailing and doubled hyphens.

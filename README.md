@@ -13,8 +13,9 @@ npx @agentskillspro/pruf
 
 ![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/doctor.png)
 
-pruf finds every skill Claude Code would load (`.claude/skills/` and
-`~/.claude/skills/`). It reports:
+pruf finds every skill Claude Code or Codex would load (`.claude/skills/` and
+`.agents/skills/` in the project, plus `~/.claude/skills/`, `~/.agents/skills/`
+and `~/.codex/skills/`). It reports:
 
 - skills that break the Agent Skills spec, so agents may not load them;
 - descriptions that don't say what prompts the skill is for;
@@ -138,16 +139,28 @@ wins. Other agents (`--agent cursor|codex|opencode|aider|droid`) are
 experimental: pruf can see that they answered, but not whether they used the
 skill.
 
-### "Let Claude check its own skills"
+### "Let my agent check and fix its own skills"
+
+Claude Code and Codex can drive pruf with no setup beyond installing it:
+`pruf --help` tells them what they need. Every command takes `--json`,
+findings carry a concrete `fix`, exit codes are `0` ok, `1` problems found,
+`2` error, and nothing prompts. `why-not` lists the words a description is
+missing, so an agent fixes it by adding them rather than by deleting what the
+skill already covers.
+
+As an MCP server:
 
 ```sh
 claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
+codex mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
-This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
-`skill_compare` tools. The first two run locally; the last two run your agent
-like `pruf trace` does. There's also a [skill](skill/SKILL.md) you can drop
-into `.claude/skills/pruf/`.
+This adds the `skill_audit`, `skill_diagnose`, `skill_trace` and
+`skill_compare` tools. The first two are offline and marked read-only, so
+agents can run them without asking; the last two run your agent like
+`pruf trace` does, so they ask first. There's also a
+[skill](skills/pruf/SKILL.md) that teaches an agent the workflow: drop it into
+`.claude/skills/pruf/` (Claude Code) or `.agents/skills/pruf/` (Codex).
 
 ### "Is someone else's skill going to steal my prompts?"
 

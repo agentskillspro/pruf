@@ -357,9 +357,21 @@ fn fill_fixes(
                 "Say what the skill does and when to use it: description: {DESCRIPTION}"
             )),
             "E004" => Some("Add `triggers:` with example requests".to_string()),
-            "E005" if !skill.frontmatter.present => Some(format!(
-                "Start SKILL.md with:\n---\nname: {name}\ndescription: {DESCRIPTION}\n---"
-            )),
+            // Without frontmatter the name comes from the heading, which says
+            // what the skill is better than a placeholder directory name does.
+            "E005" if !skill.frontmatter.present => {
+                let titled = suggested_name(&skill.name);
+                let block = |n: &str| {
+                    format!("Start SKILL.md with:\n---\nname: {n}\ndescription: {DESCRIPTION}\n---")
+                };
+                Some(match dir.map(suggested_name) {
+                    Some(d) if !titled.is_empty() && !d.is_empty() && d != titled => format!(
+                        "{}\nand rename the directory to {titled} (or keep it and use name: {d})",
+                        block(&titled)
+                    ),
+                    _ => block(&name),
+                })
+            }
             "E005" => Some(format!("Add to the frontmatter: name: {name}")),
             "E006" => {
                 let fixed = suggested_name(&skill.name);
@@ -1116,6 +1128,17 @@ This is a valid skill with a reasonable description."#;
         let fix = fix_for(&r, "E005").unwrap();
         assert!(fix.starts_with("Start SKILL.md with:\n---\nname: deploy-helper\n"));
         assert!(fix.ends_with("\n---"));
+        // ...unless the heading names it better than its directory does.
+        let r = at("no-frontmatter", "# Deploy helper\n\nDeploys things.\n");
+        let fix = fix_for(&r, "E005").unwrap();
+        assert!(
+            fix.starts_with("Start SKILL.md with:\n---\nname: deploy-helper\n"),
+            "{fix}"
+        );
+        assert!(
+            fix.ends_with("\nand rename the directory to deploy-helper (or keep it and use name: no-frontmatter)"),
+            "{fix}"
+        );
         // ...and E002 doesn't repeat it.
         assert_eq!(fix_for(&r, "E002"), None);
 

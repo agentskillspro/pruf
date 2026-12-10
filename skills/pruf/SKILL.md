@@ -37,7 +37,9 @@ pruf check <skill-dir-or-.> --json
 
 Every error and warning has a `code` and usually a `fix`: a concrete edit,
 such as `Set name: release-notes and rename the directory to release-notes`.
-Apply the fixes, then run the same command again until it exits 0. Errors
+Apply the fixes, then run the same command again until it exits 0. (Codex's
+sandbox may treat `.agents/` as read-only; if an edit there is refused, show
+the user the change and ask them to approve it.) Errors
 (E...) break the Agent Skills spec; warnings (W...) are quality issues. Keep
 each skill's purpose: fix the frontmatter, don't rewrite what the skill does.
 
@@ -47,9 +49,9 @@ each skill's purpose: fix the frontmatter, don't rewrite what the skill does.
 pruf why-not <skill-dir> "<the user's exact prompt>" --all --json
 ```
 
-Read the verdict and the reason. When the description doesn't cover the
-prompt, add the user's wording to the description, usually in its
-"Use when ..." clause. Do not delete what the description already covers:
+Read the verdict and the reason. `missing_terms` lists the prompt's words that
+the name and description don't use: add them to the description, usually in
+its "Use when ..." clause. Do not delete what the description already covers:
 other prompts depend on those words. Then rerun the command. `--all` shows
 whether another installed skill claims the prompt instead.
 
