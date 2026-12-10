@@ -1,7 +1,9 @@
-//! Semantic overlap scoring using TF-IDF cosine similarity.
+//! Lexical scoring.
 //!
-//! Used by the `why-not` diagnosis to detect when a skill description
-//! doesn't match a prompt.
+//! - [`prompt_coverage`] / [`skill_overlap`]: how many of a prompt's key words a
+//!   skill's name and description use. Used by `why-not`, `improve` and `bench`.
+//! - [`semantic_overlap`]: symmetric TF-IDF cosine similarity between two
+//!   texts. Used to find pairs of skills that compete for the same prompts.
 
 use std::collections::{HashMap, HashSet};
 
@@ -94,31 +96,181 @@ pub fn semantic_overlap(text_a: &str, text_b: &str) -> f64 {
     }
 }
 
-/// Compute semantic overlap with trigger keyword boosting.
-///
-/// This is the preferred scoring function for skill diagnosis. It combines:
-/// - Base TF-IDF similarity between description and prompt (60% weight)
-/// - Trigger keyword match bonus (40% weight)
-///
-/// Trigger keywords that appear in the prompt get a strong boost because
-/// triggers are the primary mechanism for skill activation.
-pub fn skill_overlap(description: &str, prompt: &str, triggers: &[String]) -> f64 {
-    let base_score = semantic_overlap(description, prompt);
+/// Words that carry no intent in a prompt: pronouns, auxiliaries, filler and
+/// politeness. Dropped before measuring how much of a prompt a skill covers.
+const PROMPT_FILLER: &[&str] = &[
+    "i",
+    "me",
+    "my",
+    "mine",
+    "we",
+    "us",
+    "our",
+    "you",
+    "your",
+    "he",
+    "she",
+    "they",
+    "them",
+    "their",
+    "its",
+    "these",
+    "those",
+    "there",
+    "here",
+    "some",
+    "any",
+    "please",
+    "pls",
+    "thanks",
+    "hey",
+    "hi",
+    "just",
+    "also",
+    "really",
+    "quick",
+    "quickly",
+    "help",
+    "want",
+    "wanna",
+    "need",
+    "like",
+    "let",
+    "lets",
+    "get",
+    "got",
+    "go",
+    "going",
+    "into",
+    "onto",
+    "about",
+    "before",
+    "after",
+    "over",
+    "up",
+    "out",
+    "so",
+    "then",
+    "if",
+    "when",
+    "what",
+    "how",
+    "why",
+    "which",
+    "who",
+    "whom",
+    "not",
+    "no",
+    "yes",
+    "all",
+    "am",
+    "im",
+    "ok",
+    "okay",
+    "able",
+    "something",
+    "thing",
+    "things",
+    "one",
+    "via",
+    "using",
+    "but",
+    "than",
+    "too",
+    "very",
+    "now",
+];
 
-    if triggers.is_empty() {
-        return base_score;
+/// Reduce a lowercase word to a crude stem so inflections match:
+/// `changes`/`changed`/`changing` → `chang`, `diffs` → `diff`, `reviews` → `review`.
+fn stem(word: &str) -> String {
+    let mut w = word.to_string();
+    if let Some(base) = w.strip_suffix("ies").filter(|b| b.len() >= 3) {
+        w = format!("{base}y");
+    } else if let Some(base) = w.strip_suffix("ing").filter(|b| b.len() >= 3) {
+        w = base.to_string();
+    } else if let Some(base) = w.strip_suffix("ed").filter(|b| b.len() >= 3) {
+        w = base.to_string();
+    } else if let Some(base) = w.strip_suffix("es").filter(|b| {
+        b.len() >= 3 && (b.ends_with(['s', 'x', 'z']) || b.ends_with("ch") || b.ends_with("sh"))
+    }) {
+        w = base.to_string();
+    } else if let Some(base) = w
+        .strip_suffix('s')
+        .filter(|b| b.len() >= 3 && !b.ends_with('s'))
+    {
+        w = base.to_string();
     }
+    if w.len() > 4 && w.ends_with('e') {
+        w.pop();
+    }
+    w
+}
 
-    let prompt_lower = prompt.to_lowercase();
-    let matched = triggers
-        .iter()
-        .filter(|t| prompt_lower.contains(&t.to_lowercase()))
-        .count();
+/// The distinctive words of `text`: lowercase, stop words and filler removed,
+/// each paired with its stem. Order is kept and duplicates (by stem) dropped.
+fn key_terms(text: &str) -> Vec<(String, String)> {
+    let stop: HashSet<&str> = STOP_WORDS.iter().chain(PROMPT_FILLER).copied().collect();
+    let mut seen = HashSet::new();
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 1 && !stop.contains(w))
+        .filter_map(|w| {
+            let s = stem(w);
+            seen.insert(s.clone()).then(|| (w.to_string(), s))
+        })
+        .collect()
+}
 
-    let trigger_score = matched as f64 / triggers.len() as f64;
+/// How much of a prompt a skill's text covers.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Default)]
+pub struct Coverage {
+    /// Share of the prompt's key words found in the skill text (0.0 - 1.0).
+    pub score: f64,
+    /// Prompt words the skill text already uses.
+    pub matched: Vec<String>,
+    /// Prompt words the skill text doesn't use.
+    pub missing: Vec<String>,
+}
 
-    // Weighted combination: 60% description match + 40% trigger match
-    (base_score * 0.6 + trigger_score * 0.4).clamp(0.0, 1.0)
+/// Measure how many of the prompt's key words appear in `skill_text` (the
+/// skill's name and description: what an agent reads when choosing a skill).
+///
+/// Unlike a symmetric similarity, adding words to the skill text never lowers
+/// the score, so improving a description never means deleting what it
+/// already covers. Words are compared by crude stem, so `changes` matches
+/// `changed`. A prompt with no distinctive words scores 0.
+pub fn prompt_coverage(skill_text: &str, prompt: &str) -> Coverage {
+    let have: HashSet<String> = key_terms(skill_text).into_iter().map(|(_, s)| s).collect();
+    let mut coverage = Coverage::default();
+    for (word, s) in key_terms(prompt) {
+        if have.contains(&s) {
+            coverage.matched.push(word);
+        } else {
+            coverage.missing.push(word);
+        }
+    }
+    let total = coverage.matched.len() + coverage.missing.len();
+    if total > 0 {
+        coverage.score = coverage.matched.len() as f64 / total as f64;
+    }
+    coverage
+}
+
+/// The text an agent reads when deciding whether to use a skill: its name
+/// (hyphens as spaces) and its description.
+pub fn skill_text(skill: &crate::types::Skill) -> String {
+    format!(
+        "{} {}",
+        skill.name.replace(['-', '_'], " "),
+        skill.description.as_deref().unwrap_or("")
+    )
+}
+
+/// How well `skill` matches `prompt`: [`prompt_coverage`] of its name and
+/// description. This is the score `why-not`, `doctor` and `bench` report.
+pub fn skill_overlap(skill: &crate::types::Skill, prompt: &str) -> f64 {
+    prompt_coverage(&skill_text(skill), prompt).score
 }
 
 /// Returns `true` if the semantic overlap between `text_a` and `text_b`
@@ -177,43 +329,52 @@ mod tests {
     }
 
     #[test]
-    fn skill_overlap_boosts_with_trigger_match() {
-        let desc = "Pre-landing PR review. Analyzes diff against the base branch.";
-        let prompt = "I need a code review please";
-        let triggers = vec!["code review".to_string(), "review this pr".to_string()];
-
-        let base = semantic_overlap(desc, prompt);
-        let boosted = skill_overlap(desc, prompt, &triggers);
-
-        assert!(
-            boosted > base,
-            "trigger match should boost score: base={base}, boosted={boosted}"
-        );
+    fn stems_match_inflections() {
+        assert_eq!(stem("changes"), stem("changed"));
+        assert_eq!(stem("changing"), stem("change"));
+        assert_eq!(stem("diffs"), "diff");
+        assert_eq!(stem("reviews"), "review");
+        assert_eq!(stem("merging"), stem("merge"));
+        assert_eq!(stem("libraries"), "library");
+        assert_eq!(stem("fixes"), "fix");
+        assert_eq!(stem("class"), "class");
     }
 
     #[test]
-    fn skill_overlap_no_triggers_equals_base() {
-        let desc = "A code review tool";
-        let prompt = "review my code";
-        let base = semantic_overlap(desc, prompt);
-        let result = skill_overlap(desc, prompt, &[]);
-        assert!(
-            (result - base).abs() < 0.001,
-            "no triggers should equal base score"
+    fn coverage_counts_prompt_key_words() {
+        let c = prompt_coverage(
+            "Review pull requests. Use when the user asks to review a diff or changed files.",
+            "can you check my changes before I merge?",
         );
+        assert_eq!(c.matched, vec!["changes"]);
+        assert_eq!(c.missing, vec!["check", "merge"]);
+        assert!((c.score - 1.0 / 3.0).abs() < 1e-9);
     }
 
     #[test]
-    fn skill_overlap_exact_trigger_match_high_score() {
-        let desc = "Completely unrelated description about cooking recipes";
-        let prompt = "code review";
-        let triggers = vec!["code review".to_string()];
+    fn adding_words_never_lowers_coverage() {
+        let prompt = "can you check my changes before I merge?";
+        let short = "Review changes";
+        let long = "Review changes, pull requests and diffs for bugs, security issues and \
+                    style problems with line-by-line feedback";
+        assert!(prompt_coverage(long, prompt).score >= prompt_coverage(short, prompt).score);
+        let added = format!("{long}. Use when the user asks to check changes before they merge.");
+        assert_eq!(prompt_coverage(&added, prompt).score, 1.0);
+    }
 
-        let score = skill_overlap(desc, prompt, &triggers);
-        assert!(
-            score >= 0.35,
-            "exact trigger match should give meaningful score even with unrelated desc, got {score}"
-        );
+    #[test]
+    fn filler_only_prompt_scores_zero() {
+        let c = prompt_coverage("Review code", "can you help me with this please");
+        assert_eq!(c.score, 0.0);
+        assert!(c.matched.is_empty() && c.missing.is_empty());
+    }
+
+    #[test]
+    fn name_counts_as_skill_text() {
+        let skill =
+            crate::parse_skill("---\nname: pdf-tables\ndescription: Extract data.\n---\nbody")
+                .unwrap();
+        assert_eq!(skill_overlap(&skill, "pdf tables"), 1.0);
     }
 
     #[test]

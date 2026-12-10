@@ -254,7 +254,8 @@ fn print_report(report: &Report) {
             );
         }
         println!(
-            "  {DIM}The agent may load the wrong one. Make each description name a distinct task.{RESET}"
+            "  {DIM}The agent may load the wrong one. Say when to use each one instead of the other,\n  \
+             but keep the words users type for both (check each with why-not --all).{RESET}"
         );
     }
 

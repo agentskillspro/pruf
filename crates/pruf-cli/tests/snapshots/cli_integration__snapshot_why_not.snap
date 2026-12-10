@@ -4,13 +4,14 @@ expression: "snapshot_output(&p,\n&[\"why-not\", \".claude/skills/code-review\",
 ---
 exit: Some(0)
 
-✗ code-review probably won't fire for this prompt
+~ code-review might not fire: the match is weak
   Prompt:  "save my changes"
   Skill:   .claude/skills/code-review/SKILL.md
-  Overlap: 0.00 (lexical; pruf's match threshold 0.60)  description_mismatch
+  Overlap: 0.50 (1 of 2 key words; pruf's match threshold 0.60)  description_mismatch
+  Missing: save
 
 Why
-  Lexical overlap between the description and the prompt is very low (0.00). The description doesn't use the words this prompt uses.
+  The name and description use 1 of the prompt's 2 key words (changes); missing: save. If this skill should handle the prompt, add those words to what the description already says (for example in a "Use when ..." clause). Don't remove what it covers: that doesn't raise the score.
 
 If code-review should handle this prompt, use this description
   Review pull requests for bugs, security issues and style problems, with line-by-line feedback. Use when the user asks to review a PR, a diff or changed files. Also use for requests like "save my changes".

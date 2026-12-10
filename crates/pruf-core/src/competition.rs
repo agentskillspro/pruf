@@ -135,8 +135,7 @@ impl SkillArena {
         let mut scores: Vec<(String, f64)> = all_skills
             .iter()
             .map(|skill| {
-                let desc = skill.description.as_deref().unwrap_or("");
-                let score = skill_overlap(desc, prompt, &skill.metadata.triggers);
+                let score = skill_overlap(skill, prompt);
                 (skill.name.clone(), score)
             })
             .collect();

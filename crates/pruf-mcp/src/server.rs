@@ -281,7 +281,7 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
             },
             {
                 "name": "skill_diagnose",
-                "description": "Explain why a skill didn't fire for a prompt and suggest a better description (offline)",
+                "description": "Explain why a skill didn't fire for a prompt (offline). Returns the prompt words its name and description are missing (missing_terms) and a suggested description that keeps the current one; add the missing words rather than deleting what the skill covers",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

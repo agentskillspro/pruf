@@ -15,7 +15,8 @@ pruf skills health check · 5 skills
 
 Skills competing for the same prompts
   .claude/skills/commit-helper  <->  .claude/skills/git-commit  overlap 0.51
-  The agent may load the wrong one. Make each description name a distinct task.
+  The agent may load the wrong one. Say when to use each one instead of the other,
+  but keep the words users type for both (check each with why-not --all).
 
   2 passing  2 with warnings  1 failing  1 conflict
 

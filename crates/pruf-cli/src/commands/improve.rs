@@ -145,8 +145,7 @@ pub async fn run(
 
         let threshold = pruf_core::diagnose::OVERLAP_THRESHOLD;
         for prompt in &prompts {
-            let desc_text = skill.description.as_deref().unwrap_or("");
-            let score = pruf_core::skill_overlap(desc_text, prompt, &skill.metadata.triggers);
+            let score = pruf_core::skill_overlap(&skill, prompt);
             if score >= threshold {
                 passed_prompts.push(prompt.clone());
             } else {
