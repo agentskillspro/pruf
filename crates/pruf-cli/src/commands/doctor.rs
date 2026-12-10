@@ -1,6 +1,7 @@
 //! `pruf` / `pruf doctor`: a health check of every skill an agent would see.
 //!
-//! Offline and zero-config: finds project skills and ~/.claude/skills, lints
+//! Offline and zero-config: finds the project's skills and your personal ones
+//! (Claude Code and Codex locations; see `discover::installed`), lints
 //! them, flags skills that compete for the same prompts, and suggests the next
 //! command to run.
 
@@ -37,6 +38,8 @@ struct Row {
     #[serde(rename = "display_path")]
     path: String,
     source: &'static str,
+    /// The agent that loads it from there (`claude-code`, `codex`), if any.
+    agent: Option<&'static str>,
     status: Status,
     #[serde(flatten)]
     report: FileReport,
@@ -106,6 +109,7 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
                     Source::Project => "project",
                     Source::User => "personal",
                 },
+                agent: discover::agent_for(&f.path),
                 status,
                 report,
             }
@@ -323,6 +327,7 @@ fn print_nothing_found(base: &Path, default_scan: bool, home: Option<&Path>) {
         println!("    {DIM}{}{RESET}", p.display());
     }
     println!("\n  A skill is a folder with a SKILL.md file:");
-    println!("    {CYAN}.claude/skills/my-skill/SKILL.md{RESET}");
+    println!("    {CYAN}.claude/skills/my-skill/SKILL.md{RESET}   {DIM}(Claude Code){RESET}");
+    println!("    {CYAN}.agents/skills/my-skill/SKILL.md{RESET}   {DIM}(Codex){RESET}");
     println!("\n  Docs: {DOCS}getting-started/\n");
 }

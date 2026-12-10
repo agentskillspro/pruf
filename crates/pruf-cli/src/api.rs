@@ -140,6 +140,9 @@ pub struct ListingReport {
 pub struct Finding {
     pub code: String,
     pub message: String,
+    /// The edit that resolves it (an API on a recent pruf-core sends this).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
 }
 
 /// One agent × model measurement.

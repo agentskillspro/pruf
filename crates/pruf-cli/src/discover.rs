@@ -22,12 +22,26 @@ pub fn home_dir() -> Option<PathBuf> {
         .or_else(dirs::home_dir)
 }
 
+/// Project skill roots, relative to the project (and, for the hidden ones,
+/// each parent directory up to the repository root).
+const PROJECT_ROOTS: &[&str] = &[".claude/skills", ".agents/skills", "skills"];
+
+/// Skill roots agents also read from parent directories up to the repo root:
+/// Claude Code (`.claude/skills`) and Codex (`.agents/skills`).
+const INHERITED_ROOTS: &[&str] = &[".claude/skills", ".agents/skills"];
+
+/// Personal skill roots under the home directory: Claude Code, Codex (shared
+/// `.agents` convention), and Codex's own home (whose `.system` skills are
+/// Codex's bundled ones and are skipped like any hidden directory).
+const PERSONAL_ROOTS: &[&str] = &[".claude/skills", ".agents/skills", ".codex/skills"];
+
 /// Where a discovered skill came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// Inside the current project.
+    /// Inside the current project (or a parent directory up to the repo root).
     Project,
-    /// The user's personal skills (`~/.claude/skills`).
+    /// The user's personal skills (`~/.claude/skills`, `~/.agents/skills`,
+    /// `~/.codex/skills`).
     User,
 }
 
@@ -35,6 +49,27 @@ pub enum Source {
 pub struct Found {
     pub path: PathBuf,
     pub source: Source,
+}
+
+/// The agent that loads a skill from where it sits, judged by its path:
+/// `claude-code` for `.claude/skills`, `codex` for `.agents/skills` and
+/// `.codex/skills`. `None` for a skill no agent picks up from there by
+/// default (e.g. a top-level `skills/` folder).
+pub fn agent_for(path: &Path) -> Option<&'static str> {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.windows(2).rev().find_map(|w| {
+        if w[1] != "skills" {
+            return None;
+        }
+        match w[0].as_str() {
+            ".claude" => Some("claude-code"),
+            ".agents" | ".codex" => Some("codex"),
+            _ => None,
+        }
+    })
 }
 
 /// The result of a scan: the SKILL.md files found, plus whatever couldn't be
@@ -88,7 +123,7 @@ pub fn scan(path: &Path) -> Result<Scan> {
 /// Project skills under `dir`: the explicit skill roots (scanned even if
 /// gitignored), then everything else that isn't gitignored.
 fn project(dir: &Path, seen: &mut HashSet<PathBuf>, scan: &mut Scan) {
-    let roots: Vec<PathBuf> = [".claude/skills", "skills"]
+    let roots: Vec<PathBuf> = PROJECT_ROOTS
         .iter()
         .map(|r| dir.join(r))
         .filter(|d| d.is_dir())
@@ -116,13 +151,26 @@ pub fn skill_file(path: PathBuf) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// The skills an agent would see from `cwd`: project skills (respecting
-/// .gitignore) plus personal skills in `home/.claude/skills`. Deduplicated.
+/// The skills an agent would see from `cwd`, deduplicated:
+/// - project skills (respecting .gitignore, plus the explicit skill roots);
+/// - `.claude/skills` and `.agents/skills` in each parent directory up to the
+///   repository root, which Claude Code and Codex also load;
+/// - personal skills in `~/.claude/skills`, `~/.agents/skills` and
+///   `~/.codex/skills`.
+///
 /// Anything that couldn't be scanned is reported on stderr.
 pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
     let mut seen = HashSet::new();
     let mut scan = Scan::default();
     project(cwd, &mut seen, &mut scan);
+    for dir in parent_roots(cwd, home) {
+        for path in walk(&dir, false, &mut scan) {
+            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if seen.insert(key) {
+                scan.files.push(path);
+            }
+        }
+    }
     let mut out: Vec<Found> = std::mem::take(&mut scan.files)
         .into_iter()
         .map(|path| Found {
@@ -130,8 +178,9 @@ pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
             source: Source::Project,
         })
         .collect();
-    if let Some(dir) = home
-        .map(|h| h.join(".claude/skills"))
+    for dir in home
+        .into_iter()
+        .flat_map(|h| PERSONAL_ROOTS.iter().map(move |r| h.join(r)))
         .filter(|d| d.is_dir())
     {
         for path in walk(&dir, false, &mut scan) {
@@ -148,11 +197,33 @@ pub fn installed(cwd: &Path, home: Option<&Path>) -> Vec<Found> {
     out
 }
 
+/// `.claude/skills` and `.agents/skills` in each parent of `cwd` up to and
+/// including the repository root (the nearest ancestor with a `.git`). Empty
+/// outside a repository, so pruf never wanders up into unrelated directories.
+/// The home directory is left to the personal scan (a dotfiles repo in `~`
+/// mustn't turn personal skills into project ones).
+fn parent_roots(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let cwd = canon(cwd);
+    let home = home.map(canon);
+    let Some(repo_root) = cwd.ancestors().find(|a| a.join(".git").exists()) else {
+        return Vec::new();
+    };
+    cwd.ancestors()
+        .skip(1)
+        .take_while(|a| a.starts_with(repo_root))
+        .filter(|a| home.as_deref() != Some(*a))
+        .flat_map(|a| INHERITED_ROOTS.iter().map(move |r| a.join(r)))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
 /// Places [`installed`] looks, for "nothing found" messages.
 pub fn searched_locations(cwd: &Path, home: Option<&Path>) -> Vec<PathBuf> {
-    let mut v = vec![cwd.join(".claude/skills"), cwd.to_path_buf()];
+    let mut v: Vec<PathBuf> = INHERITED_ROOTS.iter().map(|r| cwd.join(r)).collect();
+    v.push(cwd.to_path_buf());
     if let Some(h) = home {
-        v.push(h.join(".claude/skills"));
+        v.extend(PERSONAL_ROOTS.iter().map(|r| h.join(r)));
     }
     v
 }
@@ -271,6 +342,97 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].source, Source::Project);
         assert_eq!(found[1].source, Source::User);
+    }
+
+    fn rel(found: &[Found], base: &Path) -> Vec<String> {
+        let base = base.canonicalize().unwrap();
+        found
+            .iter()
+            .map(|f| {
+                let p = f.path.canonicalize().unwrap();
+                p.strip_prefix(&base)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn finds_codex_and_agents_skills_project_and_personal() {
+        let proj = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        // Gitignored, like many projects ignore agent folders: still found.
+        fs::write(proj.path().join(".gitignore"), ".agents/\n").unwrap();
+        skill(proj.path(), ".agents/skills/a/SKILL.md");
+        skill(home.path(), ".agents/skills/b/SKILL.md");
+        skill(home.path(), ".codex/skills/c/SKILL.md");
+        // Codex's bundled skills are its own, not the user's.
+        skill(home.path(), ".codex/skills/.system/skill-creator/SKILL.md");
+        let found = installed(proj.path(), Some(home.path()));
+        assert_eq!(
+            rel(&found[..1], proj.path()),
+            vec![".agents/skills/a/SKILL.md"]
+        );
+        assert_eq!(found[0].source, Source::Project);
+        assert_eq!(
+            rel(&found[1..], home.path()),
+            vec![".agents/skills/b/SKILL.md", ".codex/skills/c/SKILL.md"]
+        );
+        assert!(found[1..].iter().all(|f| f.source == Source::User));
+    }
+
+    #[test]
+    fn parent_skill_roots_up_to_the_repo_root() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir(repo.path().join(".git")).unwrap();
+        skill(repo.path(), ".claude/skills/root-claude/SKILL.md");
+        skill(repo.path(), ".agents/skills/root-agents/SKILL.md");
+        // Not an agent skill root: only scanned when it's under the cwd.
+        skill(repo.path(), "docs/other/SKILL.md");
+        let pkg = repo.path().join("packages/web");
+        skill(&pkg, ".claude/skills/web/SKILL.md");
+        let found = installed(&pkg, None);
+        let mut names = rel(&found, repo.path());
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                ".agents/skills/root-agents/SKILL.md",
+                ".claude/skills/root-claude/SKILL.md",
+                "packages/web/.claude/skills/web/SKILL.md",
+            ]
+        );
+        assert!(found.iter().all(|f| f.source == Source::Project));
+    }
+
+    #[test]
+    fn parent_scan_stops_at_the_repo_root() {
+        let outer = tempfile::tempdir().unwrap();
+        skill(outer.path(), ".claude/skills/outer/SKILL.md");
+        let repo = outer.path().join("repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let sub = repo.join("sub");
+        skill(&sub, ".claude/skills/in/SKILL.md");
+        let found = installed(&sub, None);
+        assert_eq!(rel(&found, &sub), vec![".claude/skills/in/SKILL.md"]);
+    }
+
+    #[test]
+    fn agent_labels_follow_the_skill_root() {
+        assert_eq!(
+            agent_for(Path::new(".claude/skills/a/SKILL.md")),
+            Some("claude-code")
+        );
+        assert_eq!(
+            agent_for(Path::new("/h/.agents/skills/a/SKILL.md")),
+            Some("codex")
+        );
+        assert_eq!(
+            agent_for(Path::new("/h/.codex/skills/a/SKILL.md")),
+            Some("codex")
+        );
+        assert_eq!(agent_for(Path::new("skills/a/SKILL.md")), None);
     }
 
     #[test]
