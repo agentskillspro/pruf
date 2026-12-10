@@ -28,7 +28,8 @@ Test against your real agent (needs that agent's CLI):
 Gate in CI:
   ci           Fail the build on broken or low-quality skills
 
-Use inside Claude:
+Use inside your agent (Claude Code, Codex):
+  init         Install pruf's skill so your agent knows how to use pruf
   mcp          Serve pruf's tools over MCP (claude mcp add pruf -- pruf mcp)
 
 AgentSkillsPro (optional account):
@@ -332,6 +333,28 @@ Examples:
         summary: Option<PathBuf>,
     },
 
+    /// Install pruf's skill for Claude Code and Codex, so they know when and how to run pruf
+    #[command(
+        after_help = "Writes .claude/skills/pruf/SKILL.md (Claude Code) and .agents/skills/pruf/SKILL.md (Codex)\nin this project, or under your home directory with --global."
+    )]
+    Init {
+        /// Which agent to install it for
+        #[arg(long, value_enum, default_value_t = commands::init::Agent::All)]
+        agent: commands::init::Agent,
+
+        /// Install for every project (~/.claude/skills, ~/.agents/skills)
+        #[arg(long)]
+        global: bool,
+
+        /// Replace a copy that differs (e.g. one you edited)
+        #[arg(long)]
+        force: bool,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Serve pruf's tools over MCP (stdio)
     Mcp {
         /// Ignored: the server speaks stdio
@@ -502,7 +525,8 @@ impl Commands {
             | Commands::Install { json, .. }
             | Commands::Search { json, .. }
             | Commands::Submit { json, .. }
-            | Commands::Update { json, .. } => *json,
+            | Commands::Update { json, .. }
+            | Commands::Init { json, .. } => *json,
             Commands::Mcp { .. } | Commands::Login { .. } | Commands::Logout => false,
         }
     }
@@ -713,6 +737,12 @@ async fn run(command: Commands) -> Result<bool> {
             })
             .await
         }
+        Commands::Init {
+            agent,
+            global,
+            force,
+            json,
+        } => ok(commands::init::run(agent, global, force, json)),
         Commands::Mcp { port } => ok(commands::mcp::run(port).await),
         Commands::Login { api_key } => ok(commands::login::run(api_key).await),
         Commands::Logout => ok(commands::logout::run().await),

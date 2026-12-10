@@ -129,6 +129,13 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
     let refs: Vec<&Skill> = parsed.iter().map(|(_, s)| s).collect();
     let conflicts: Vec<ConflictRow> = find_conflicts(&refs, CONFLICT_THRESHOLD)
         .into_iter()
+        // Skills only compete if the same agent loads both: a skill installed
+        // for Claude Code (.claude/skills) and for Codex (.agents/skills), as
+        // `pruf init` does, isn't a conflict.
+        .filter(|c| {
+            let (a, b) = (rows[parsed[c.a].0].agent, rows[parsed[c.b].0].agent);
+            a.is_none() || b.is_none() || a == b
+        })
         .map(|c| ConflictRow {
             a: rows[parsed[c.a].0].path.clone(),
             b: rows[parsed[c.b].0].path.clone(),

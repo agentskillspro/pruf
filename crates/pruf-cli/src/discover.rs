@@ -148,7 +148,64 @@ pub fn skill_file(path: PathBuf) -> Result<PathBuf> {
         anyhow::ensure!(file.is_file(), "no SKILL.md in {}", path.display());
         return Ok(file);
     }
+    if !path.exists()
+        && let Some(name) = path.to_str().filter(|n| !n.contains(['/', '\\']))
+    {
+        let cwd = std::env::current_dir()?;
+        return by_name(name, &installed(&cwd, home_dir().as_deref()), &cwd);
+    }
     Ok(path)
+}
+
+/// Resolve a bare skill name (`code-review`) to the installed skill whose
+/// directory or frontmatter `name` it is, so `pruf why-not code-review ...`
+/// works as well as the path. Agents often pass the name.
+fn by_name(name: &str, found: &[Found], cwd: &Path) -> Result<PathBuf> {
+    let matches: Vec<&PathBuf> = found
+        .iter()
+        .map(|f| &f.path)
+        .filter(|p| {
+            let dir = p
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|d| d.to_str());
+            dir.is_some_and(|d| d.eq_ignore_ascii_case(name))
+                || std::fs::read_to_string(p)
+                    .ok()
+                    .and_then(|c| pruf_core::parse_skill(&c).ok())
+                    .is_some_and(|s| s.frontmatter.name && s.name == name)
+        })
+        .collect();
+    let shown = |p: &Path| slash(p.strip_prefix(cwd).unwrap_or(p));
+    match matches.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => {
+            let mut names: Vec<String> = found
+                .iter()
+                .filter_map(|f| {
+                    f.path
+                        .parent()
+                        .and_then(Path::file_name)
+                        .map(|d| d.to_string_lossy().into_owned())
+                })
+                .collect();
+            names.sort();
+            names.dedup();
+            bail!(
+                "{name}: no such file, and no installed skill is called that (installed: {}). \
+                 Pass the skill's directory or its SKILL.md",
+                if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                }
+            )
+        }
+        many => bail!(
+            "{name} matches more than one installed skill ({}); pass the one you mean by path",
+            many.iter().map(|p| shown(p)).collect::<Vec<_>>().join(", ")
+        ),
+    }
 }
 
 /// The skills an agent would see from `cwd`, deduplicated:

@@ -301,6 +301,31 @@ fn why_not_json_shape() {
     assert!(v["suggested_rewrite"].is_string());
 }
 
+/// Agents often pass the skill's name rather than its path.
+#[test]
+fn why_not_accepts_a_skill_name() {
+    let p = Project::new();
+    p.pruf()
+        .args([
+            "why-not",
+            "code-review",
+            "review this pull request for bugs",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            ".claude/skills/code-review/SKILL.md",
+        ));
+    p.pruf()
+        .args(["why-not", "no-such-skill", "anything", "--json"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains(
+            "no installed skill is called that",
+        ))
+        .stdout(predicate::str::contains("code-review"));
+}
+
 #[test]
 fn why_not_all_finds_competing_skill() {
     let p = Project::new();
@@ -834,4 +859,47 @@ fn doctor_finds_codex_skills_and_labels_the_agent() {
     assert_eq!(by_name("csv-report")["source"], "project");
     assert_eq!(by_name("notes")["agent"], "codex");
     assert_eq!(by_name("notes")["source"], "personal");
+}
+
+/// `pruf init` installs the skill for both agents; the two copies are loaded
+/// by different agents, so doctor must not report them as competing.
+#[test]
+fn init_installs_for_both_agents_without_a_conflict() {
+    let p = Project::with_only(&[]);
+    let out = p.pruf().args(["init", "--json"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let v = stdout_json(&out);
+    let statuses: Vec<_> = v["installed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["agent"].clone(), i["status"].clone()))
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![
+            (
+                serde_json::json!("claude-code"),
+                serde_json::json!("written")
+            ),
+            (serde_json::json!("codex"), serde_json::json!("written"))
+        ]
+    );
+    for dir in [".claude/skills/pruf", ".agents/skills/pruf"] {
+        assert!(p.path().join(dir).join("SKILL.md").is_file(), "{dir}");
+    }
+
+    let doctor = stdout_json(&p.pruf().args(["doctor", "--json"]).output().unwrap());
+    assert_eq!(doctor["conflicts"], serde_json::json!([]), "{doctor}");
+    assert_eq!(doctor["skills"].as_array().unwrap().len(), 2);
+
+    // A second run changes nothing.
+    let again = stdout_json(&p.pruf().args(["init", "--json"]).output().unwrap());
+    assert!(
+        again["installed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["status"] == "unchanged")
+    );
 }

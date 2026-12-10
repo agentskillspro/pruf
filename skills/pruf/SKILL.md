@@ -1,6 +1,9 @@
 ---
 name: pruf
 description: Check, debug and fix Agent Skills (SKILL.md files) for Claude Code and Codex with the pruf CLI. Finds broken skills, skills that compete for the same prompts, and descriptions that don't match what users ask; gates skills in CI. Use when the user asks to validate, lint, review, debug or fix a skill, asks why a skill didn't fire or the wrong one did, or wants skill checks in CI.
+# Pre-approved while this skill is active: pruf's offline, read-only commands
+# and MCP tools. publish, login, trace and ci (which can upload) still ask.
+allowed-tools: Bash(pruf doctor) Bash(pruf doctor *) Bash(pruf check) Bash(pruf check *) Bash(pruf lint) Bash(pruf lint *) Bash(pruf why-not) Bash(pruf why-not *) Bash(pruf --help) Bash(pruf ci --help) Bash(npx -y @agentskillspro/pruf doctor) Bash(npx -y @agentskillspro/pruf doctor *) Bash(npx -y @agentskillspro/pruf check) Bash(npx -y @agentskillspro/pruf check *) Bash(npx -y @agentskillspro/pruf lint) Bash(npx -y @agentskillspro/pruf lint *) Bash(npx -y @agentskillspro/pruf why-not) Bash(npx -y @agentskillspro/pruf why-not *) Bash(npx -y @agentskillspro/pruf --help) Bash(npx -y @agentskillspro/pruf ci --help) mcp__pruf__skill_audit mcp__pruf__skill_diagnose
 ---
 
 # pruf
@@ -16,6 +19,8 @@ installed, use `npx -y @agentskillspro/pruf` in its place.
   `2` error or bad usage. Exit 1 is a finding to act on, not a crash.
 - `doctor`, `check`, `why-not` and `ci` are offline and never prompt.
 - Show the user the command you ran and the lines that matter.
+- Run one pruf command per shell call, without `;`, `&&` or pipes: the
+  offline commands are pre-approved on their own, chained ones need approval.
 
 ## Find every problem
 
