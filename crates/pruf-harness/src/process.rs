@@ -21,8 +21,8 @@ pub async fn run(mut cmd: Command, timeout: Duration, agent: &str) -> Result<Out
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let child = cmd
-        .spawn()
+    let child = spawn(&mut cmd)
+        .await
         .map_err(|e| HarnessError::ExecutionFailed(format!("couldn't start {agent}: {e}")))?;
     // Dropping `wait_with_output` on timeout drops the child, which kills it.
     match tokio::time::timeout(timeout, child.wait_with_output()).await {
@@ -30,6 +30,23 @@ pub async fn run(mut cmd: Command, timeout: Duration, agent: &str) -> Result<Out
             output.map_err(|e| HarnessError::ExecutionFailed(format!("{agent} failed to run: {e}")))
         }
         Err(_) => Err(HarnessError::Timeout(timeout.as_millis() as u64)),
+    }
+}
+
+/// Spawn `cmd`, retrying briefly on ETXTBSY ("Text file busy"): on Linux an
+/// executable that was just written can't be exec'd while another thread's
+/// freshly forked child still holds its write descriptor. That's a race of
+/// a few milliseconds, common with generated agent wrappers and test fakes.
+async fn spawn(cmd: &mut Command) -> std::io::Result<tokio::process::Child> {
+    let mut attempt = 0;
+    loop {
+        match cmd.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            other => return other,
+        }
     }
 }
 
