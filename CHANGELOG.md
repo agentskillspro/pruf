@@ -35,8 +35,12 @@ All notable changes to pruf are documented here. The format follows
   `.claude/skills`.
 - MCP tool annotations: `skill_audit` and `skill_diagnose` are read-only, so
   clients such as `codex exec` run them without an approval prompt.
-- The bundled skill moved to `skills/pruf/SKILL.md` and is written for agents
-  (Claude Code and Codex).
+- doctor doesn't report the same skill installed for two agents as a conflict.
+- `pruf init` installs pruf's skill for Claude Code (`.claude/skills/pruf`)
+  and Codex (`.agents/skills/pruf`), per project or `--global`. The skill
+  (`skills/pruf/SKILL.md`, embedded in the binary) is written for agents and
+  pre-approves pruf's offline commands in Claude Code via `allowed-tools`.
+- Commands that take a skill path also accept an installed skill's name.
 
 ### Changed
 - `why-not` scores how many of the prompt's key words the skill's name and

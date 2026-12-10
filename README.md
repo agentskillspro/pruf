@@ -141,8 +141,15 @@ skill.
 
 ### "Let my agent check and fix its own skills"
 
-Claude Code and Codex can drive pruf with no setup beyond installing it:
-`pruf --help` tells them what they need. Every command takes `--json`,
+```sh
+npx @agentskillspro/pruf init     # teach Claude Code and Codex to use pruf
+```
+
+That installs pruf's skill in `.claude/skills/pruf` and `.agents/skills/pruf`
+(`--global` for every project). Ask your agent to check or fix your skills and
+it runs pruf on its own; in Claude Code the skill pre-approves pruf's offline
+commands, so it doesn't stop to ask. Without the skill, `pruf --help` tells an
+agent what it needs. Every command takes `--json`,
 findings carry a concrete `fix`, exit codes are `0` ok, `1` problems found,
 `2` error, and nothing prompts. `why-not` lists the words a description is
 missing, so an agent fixes it by adding them rather than by deleting what the
@@ -156,11 +163,15 @@ codex mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
 This adds the `skill_audit`, `skill_diagnose`, `skill_trace` and
-`skill_compare` tools. The first two are offline and marked read-only, so
-agents can run them without asking; the last two run your agent like
-`pruf trace` does, so they ask first. There's also a
-[skill](skills/pruf/SKILL.md) that teaches an agent the workflow: drop it into
-`.claude/skills/pruf/` (Claude Code) or `.agents/skills/pruf/` (Codex).
+`skill_compare` tools. The first two are offline and marked read-only: Codex
+runs them without asking, and Claude Code asks once (or add
+`"mcp__pruf__skill_audit"` and `"mcp__pruf__skill_diagnose"` to
+`permissions.allow` in `.claude/settings.json`). The last two run your agent
+like `pruf trace` does, so they always ask. The skill `pruf init` installs is
+[skills/pruf/SKILL.md](skills/pruf/SKILL.md).
+
+Both agents protect their own skill folders (`.claude/`, `.agents/`), so they
+ask before editing a skill there; approve the edit when they do.
 
 ### "Is someone else's skill going to steal my prompts?"
 

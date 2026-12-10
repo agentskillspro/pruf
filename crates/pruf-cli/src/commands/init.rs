@@ -58,8 +58,9 @@ pub fn run(agent: Agent, global: bool, force: bool, json: bool) -> Result<()> {
         println!("  {:<12} {}  {note}", d.agent, d.path);
     }
     println!(
-        "\nYour agent now knows when and how to run pruf. It runs pruf's offline commands \
-         (doctor, check, why-not) without asking while the skill is active.\n\
+        "\nYour agent now knows when and how to run pruf. Claude Code asks once before using \
+         the skill; after that it runs pruf's offline commands (doctor, check, why-not) without \
+         asking. Both agents still ask before editing files in .claude/ or .agents/.\n\
          \nOptional, pruf's tools over MCP:\n  claude mcp add pruf -- pruf mcp\n  codex mcp add pruf -- pruf mcp\n\
          Codex runs the read-only ones (skill_audit, skill_diagnose) without asking. Claude Code \
          asks once; to pre-approve them add \"mcp__pruf__skill_audit\" and \
