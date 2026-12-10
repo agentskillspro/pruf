@@ -78,21 +78,16 @@ async fn test_audit_low_trigger_skill() {
     );
 }
 
+/// skill_audit is static so MCP clients can auto-approve it; runtime checks
+/// are skill_trace's job.
 #[tokio::test]
-async fn test_runtime_skipped_when_agent_missing() {
-    let content = std::fs::read_to_string(fixtures_dir().join("review.skill.md")).unwrap();
-    let skill = pruf_core::parse_skill(&content).unwrap();
-    let config = pruf_harness::HarnessConfig {
-        binary_path: Some("/nonexistent/pruf-test-agent".into()),
-        ..Default::default()
-    };
-
-    let runtime = pruf_mcp::tools::audit::runtime_analysis(&skill, "claude", config)
-        .await
-        .unwrap();
-
-    assert_eq!(runtime["status"], "skipped");
-    assert!(runtime.get("smoke_test_passed").is_none());
+async fn test_audit_refuses_runtime() {
+    let args = serde_json::json!({
+        "skill_path": fixtures_dir().join("review.skill.md").to_string_lossy(),
+        "include_runtime": true
+    });
+    let err = pruf_mcp::tools::audit::handle(args).await.unwrap_err();
+    assert!(format!("{err:?}").contains("skill_trace"), "{err:?}");
 }
 
 #[tokio::test]

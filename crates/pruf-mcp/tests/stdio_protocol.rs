@@ -74,6 +74,7 @@ fn handshake_list_and_call() {
     }
 
     assert_eq!(msgs[0]["result"]["serverInfo"]["name"], "pruf-mcp");
+    assert_eq!(msgs[0]["result"]["protocolVersion"], "2024-11-05");
 
     let tools = msgs[1]["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 4);
@@ -86,10 +87,46 @@ fn handshake_list_and_call() {
         );
     }
 
+    // Offline tools declare themselves read-only so MCP clients (Codex in
+    // `codex exec`, for one) can run them without an approval prompt; tools
+    // that launch an agent don't.
+    let hint = |name: &str, key: &str| {
+        tools.iter().find(|t| t["name"] == name).unwrap()["annotations"][key].clone()
+    };
+    for name in ["skill_audit", "skill_diagnose"] {
+        assert_eq!(hint(name, "readOnlyHint"), json!(true), "{name}");
+        assert_eq!(hint(name, "openWorldHint"), json!(false), "{name}");
+    }
+    for name in ["skill_trace", "skill_compare"] {
+        assert_eq!(hint(name, "readOnlyHint"), json!(false), "{name}");
+        assert_eq!(hint(name, "openWorldHint"), json!(true), "{name}");
+    }
+
     let text = msgs[2]["result"]["content"][0]["text"].as_str().unwrap();
     let diagnosis: Value = serde_json::from_str(text).unwrap();
     assert_eq!(diagnosis["skill_name"], "code-review");
     assert!(diagnosis["overlap_score"].as_f64().unwrap() > 0.0);
+    assert!(diagnosis["missing_terms"].is_array());
+}
+
+#[test]
+fn negotiates_the_protocol_version() {
+    for (asked, answered) in [
+        ("2025-06-18", "2025-06-18"),
+        ("2025-03-26", "2025-03-26"),
+        ("2099-01-01", "2025-06-18"),
+    ] {
+        let lines = exchange(&[request(
+            1,
+            "initialize",
+            json!({ "protocolVersion": asked, "capabilities": {}, "clientInfo": { "name": "t", "version": "0" } }),
+        )]);
+        let reply: Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(
+            reply["result"]["protocolVersion"], answered,
+            "asked {asked}"
+        );
+    }
 }
 
 #[test]

@@ -188,7 +188,7 @@ fn send(tx: &mpsc::UnboundedSender<String>, response: &McpResponse) {
 /// Handle an MCP request
 async fn handle_request(request: McpRequest) -> McpResponse {
     let result = match request.method.as_str() {
-        "initialize" => handle_initialize(),
+        "initialize" => handle_initialize(&request.params),
         "ping" => Ok(serde_json::json!({})),
         "tools/list" => handle_tools_list(),
         "tools/call" => handle_tools_call(request.params).await,
@@ -214,10 +214,22 @@ async fn handle_request(request: McpRequest) -> McpResponse {
     }
 }
 
-/// Handle initialize request
-fn handle_initialize() -> Result<serde_json::Value, McpError> {
+/// MCP protocol versions this server speaks, newest first. Tool annotations
+/// (read-only hints that let clients skip approval) arrived in 2025-03-26.
+const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Handle initialize request: answer with the client's protocol version when
+/// we speak it, otherwise our newest.
+fn handle_initialize(params: &Option<serde_json::Value>) -> Result<serde_json::Value, McpError> {
+    let requested = params
+        .as_ref()
+        .and_then(|p| p.get("protocolVersion"))
+        .and_then(|v| v.as_str());
+    let version = requested
+        .filter(|v| PROTOCOL_VERSIONS.contains(v))
+        .unwrap_or(PROTOCOL_VERSIONS[0]);
     Ok(serde_json::json!({
-        "protocolVersion": "2024-11-05",
+        "protocolVersion": version,
         "capabilities": {
             "tools": {}
         },
@@ -234,23 +246,21 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
         "tools": [
             {
                 "name": "skill_audit",
-                "description": "Lint a SKILL.md file (errors, warnings, quality score, token count). Optionally run it once through a real agent CLI.",
+                "title": "Lint a skill",
+                "description": "Lint a SKILL.md (offline, read-only): errors and warnings with codes, quality score 0-100, token count. Valid means it passes the Agent Skills spec checks; fix errors first.",
+                "annotations": {
+                    "title": "Lint a skill",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "skill_path": {
                             "type": "string",
-                            "description": "Path to the SKILL.md file"
-                        },
-                        "include_runtime": {
-                            "type": "boolean",
-                            "description": "Also run the skill once through a real agent CLI (slow; needs that CLI installed)",
-                            "default": false
-                        },
-                        "agent": {
-                            "type": "string",
-                            "description": "Agent for the runtime check",
-                            "enum": ["claude", "cursor", "codex", "opencode", "aider", "droid"]
+                            "description": "Path to the SKILL.md file (relative to where the server started, or absolute)"
                         }
                     },
                     "required": ["skill_path"]
@@ -258,7 +268,15 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
             },
             {
                 "name": "skill_trace",
-                "description": "Instrument a skill execution and capture the full decision trace",
+                "title": "Run a skill through an agent",
+                "description": "Run the skill and prompt through a real agent CLI (Claude Code by default) in a scratch project and report whether it loaded and invoked the skill. Slow, uses the agent's account, and sends the skill and prompt to its model provider.",
+                "annotations": {
+                    "title": "Run a skill through an agent",
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": false,
+                    "openWorldHint": true
+                },
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -281,6 +299,14 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
             },
             {
                 "name": "skill_diagnose",
+                "title": "Why a skill didn't fire",
+                "annotations": {
+                    "title": "Why a skill didn't fire",
+                    "readOnlyHint": true,
+                    "destructiveHint": false,
+                    "idempotentHint": true,
+                    "openWorldHint": false
+                },
                 "description": "Explain why a skill didn't fire for a prompt (offline). Returns the prompt words its name and description are missing (missing_terms) and a suggested description that keeps the current one; add the missing words rather than deleting what the skill covers",
                 "inputSchema": {
                     "type": "object",
@@ -299,6 +325,14 @@ fn handle_tools_list() -> Result<serde_json::Value, McpError> {
             },
             {
                 "name": "skill_compare",
+                "title": "Compare two skill versions",
+                "annotations": {
+                    "title": "Compare two skill versions",
+                    "readOnlyHint": false,
+                    "destructiveHint": false,
+                    "idempotentHint": false,
+                    "openWorldHint": true
+                },
                 "description": "Compare skill v1 with v2: lint quality and size, plus trigger rate, tokens and latency over real agent runs when test_prompts are given (two runs per prompt). Same numbers and verdict as `pruf compare`; rates are fractions 0-1.",
                 "inputSchema": {
                     "type": "object",
