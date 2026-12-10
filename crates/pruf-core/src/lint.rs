@@ -79,6 +79,10 @@ pub struct LintError {
 
     /// Line number (if applicable)
     pub line: Option<usize>,
+
+    /// A concrete edit that resolves it, when pruf can name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
 }
 
 /// A lint warning
@@ -92,6 +96,10 @@ pub struct LintWarning {
 
     /// Line number (if applicable)
     pub line: Option<usize>,
+
+    /// A concrete edit that resolves it, when pruf can name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
 }
 
 /// Lint a skill against the configuration
@@ -108,6 +116,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                 skill.token_count, config.max_tokens
             ),
             line: None,
+            fix: None,
         });
     }
 
@@ -117,12 +126,14 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
             code: "E005".to_string(),
             message: "No YAML frontmatter (required by the Agent Skills spec)".to_string(),
             line: Some(1),
+            fix: None,
         });
     } else if !skill.frontmatter.name {
         errors.push(LintError {
             code: "E005".to_string(),
             message: "Frontmatter has no `name` (required by the spec; Claude Code uses the directory name)".to_string(),
             line: Some(1),
+            fix: None,
         });
     } else {
         check_name(&skill.name, &mut errors, &mut warnings);
@@ -141,6 +152,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                     message: "No `description` in frontmatter (required by the spec; agents match prompts against it)"
                         .to_string(),
                     line: None,
+                    fix: None,
                 });
             }
             Some(desc) => {
@@ -153,6 +165,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                             len, config.min_description_length
                         ),
                         line: None,
+                        fix: None,
                     });
                 }
                 if len > MAX_DESCRIPTION_CHARS {
@@ -162,6 +175,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                             "Description is {len} chars; the Agent Skills spec allows at most {MAX_DESCRIPTION_CHARS}"
                         ),
                         line: None,
+                        fix: None,
                     });
                 } else if len > config.max_description_length {
                     warnings.push(LintWarning {
@@ -171,6 +185,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                             len, config.max_description_length
                         ),
                         line: None,
+                        fix: None,
                     });
                 }
                 if has_xml_tag(desc) {
@@ -179,6 +194,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                         message: "Description can't contain XML tags (the Claude API rejects them)"
                             .to_string(),
                         line: None,
+                        fix: None,
                     });
                 }
                 if !says_when_to_use(desc) {
@@ -187,6 +203,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                         message: "Description doesn't say when to use it (add \"Use when ...\")"
                             .to_string(),
                         line: None,
+                        fix: None,
                     });
                 }
             }
@@ -202,6 +219,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
                 skill.token_count
             ),
             line: None,
+            fix: None,
         });
     }
 
@@ -211,6 +229,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
             code: "E004".to_string(),
             message: "No triggers defined".to_string(),
             line: None,
+            fix: None,
         });
     }
 
@@ -220,6 +239,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
             code: "W002".to_string(),
             message: "Missing author field".to_string(),
             line: None,
+            fix: None,
         });
     }
 
@@ -229,6 +249,7 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
             code: "W003".to_string(),
             message: "Missing version field".to_string(),
             line: None,
+            fix: None,
         });
     }
 
@@ -238,6 +259,8 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
         skill.frontmatter.body_line_offset,
         &mut warnings,
     );
+
+    fill_fixes(skill, None, &mut errors, &mut warnings);
 
     // Calculate quality score
     let quality_score = calculate_quality_score(skill, &errors, &warnings);
@@ -268,10 +291,135 @@ pub fn lint_skill_at(skill: &Skill, config: &LintConfig, path: &Path) -> LintRes
                 skill.name
             ),
             line: None,
+            fix: None,
         });
         result.quality_score = calculate_quality_score(skill, &result.errors, &result.warnings);
     }
+    let dir = skill_dir_name(path);
+    fill_fixes(
+        skill,
+        dir.as_deref(),
+        &mut result.errors,
+        &mut result.warnings,
+    );
     result
+}
+
+/// `raw` turned into a name the spec accepts: lowercase ASCII letters, digits
+/// and single hyphens, at most 64 chars. Empty if nothing usable remains.
+pub fn suggested_name(raw: &str) -> String {
+    let mut out = String::new();
+    for c in raw.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let mut out: String = out.trim_matches('-').chars().take(MAX_NAME_CHARS).collect();
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Attach a concrete fix to each finding. `dir` is the skill's directory
+/// name when known: the spec wants `name` to match it.
+fn fill_fixes(
+    skill: &Skill,
+    dir: Option<&str>,
+    errors: &mut [LintError],
+    warnings: &mut [LintWarning],
+) {
+    // The name to suggest: the directory's (the spec wants them equal), else
+    // the skill's own, made valid.
+    let name = Some(dir.map(suggested_name).unwrap_or_default())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| suggested_name(&skill.name));
+    let name = if name.is_empty() {
+        "my-skill".to_string()
+    } else {
+        name
+    };
+    const DESCRIPTION: &str = "<what it does>. Use when <the requests it should handle>.";
+    for e in errors.iter_mut() {
+        e.fix = match e.code.as_str() {
+            "E001" => Some(
+                "Move detail out of SKILL.md into files it links to (e.g. references/details.md)"
+                    .to_string(),
+            ),
+            // With no frontmatter at all, E005's fix already adds one.
+            "E002" if !skill.frontmatter.present => None,
+            "E002" => Some(format!(
+                "Add to the frontmatter: description: {DESCRIPTION}"
+            )),
+            "E003" => Some(format!(
+                "Say what the skill does and when to use it: description: {DESCRIPTION}"
+            )),
+            "E004" => Some("Add `triggers:` with example requests".to_string()),
+            "E005" if !skill.frontmatter.present => Some(format!(
+                "Start SKILL.md with:\n---\nname: {name}\ndescription: {DESCRIPTION}\n---"
+            )),
+            "E005" => Some(format!("Add to the frontmatter: name: {name}")),
+            "E006" => {
+                let fixed = suggested_name(&skill.name);
+                Some(if fixed.is_empty() {
+                    "Use only lowercase letters, numbers and single hyphens".to_string()
+                } else if dir.is_some_and(|d| d != fixed) {
+                    format!("Set name: {fixed} and rename the directory to {fixed}")
+                } else {
+                    format!("Set name: {fixed}")
+                })
+            }
+            "E007" if e.message.contains("XML") => {
+                Some("Remove the <...> tags from the description".to_string())
+            }
+            "E007" => Some(
+                "Shorten the description to at most 1024 characters; move detail into the body"
+                    .to_string(),
+            ),
+            _ => None,
+        };
+    }
+    for w in warnings.iter_mut() {
+        w.fix = match w.code.as_str() {
+            "W001" => Some(
+                "Cut the description down to what the skill does and when to use it".to_string(),
+            ),
+            "W002" => Some("Add to the frontmatter: author: <you>".to_string()),
+            "W003" => Some("Add to the frontmatter: version: 1.0.0".to_string()),
+            "W004" => Some("Finish or remove the TODO/FIXME notes".to_string()),
+            "W005" => w.line.map(|n| format!("Break line {n} into shorter lines")),
+            "W006" => w
+                .line
+                .map(|n| format!("Add content under the heading on line {n}, or remove it")),
+            "W007" => Some(
+                "End the description with \"Use when ...\" naming the requests it should handle"
+                    .to_string(),
+            ),
+            "W008" => Some(
+                "Move detail into files SKILL.md links to (e.g. references/details.md)".to_string(),
+            ),
+            "W009" => {
+                let lower = skill.name.to_lowercase();
+                let renamed = suggested_name(&lower.replace("anthropic", "").replace("claude", ""));
+                Some(if renamed.is_empty() {
+                    "Rename the skill without `claude` or `anthropic`".to_string()
+                } else {
+                    format!("Rename the skill without `claude` or `anthropic`, e.g. {renamed}")
+                })
+            }
+            "W010" => dir.map(|d| {
+                let target = suggested_name(&skill.name);
+                if suggested_name(d) == d {
+                    format!("Rename the directory to {target}, or set name: {d}")
+                } else {
+                    format!("Rename the directory to {target}")
+                }
+            }),
+            _ => None,
+        };
+    }
 }
 
 /// The name of the directory holding the skill, if `path` locates one.
@@ -326,6 +474,7 @@ fn check_name(name: &str, errors: &mut Vec<LintError>, warnings: &mut Vec<LintWa
             code: "E006".to_string(),
             message: format!("Name `{name}` {problem} (Agent Skills spec)"),
             line: None,
+            fix: None,
         });
     }
 
@@ -337,6 +486,7 @@ fn check_name(name: &str, errors: &mut Vec<LintError>, warnings: &mut Vec<LintWa
                 "Name contains the reserved word `{word}`; the Claude API rejects it on upload"
             ),
             line: None,
+            fix: None,
         });
     }
 }
@@ -383,6 +533,7 @@ fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWar
             code: "W004".to_string(),
             message: "Contains TODO or FIXME comments".to_string(),
             line: None,
+            fix: None,
         });
     }
 
@@ -394,6 +545,7 @@ fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWar
                 code: "W005".to_string(),
                 message: format!("Line {n} is very long ({} chars)", line.len()),
                 line: Some(n),
+                fix: None,
             });
             break; // Only warn once
         }
@@ -408,6 +560,7 @@ fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWar
                 code: "W006".to_string(),
                 message: format!("Empty section at line {n}"),
                 line: Some(n),
+                fix: None,
             });
         }
     }
@@ -895,6 +1048,112 @@ This is a valid skill with a reasonable description."#;
         // A loose markdown file has no directory to compare.
         let r = lint_skill_at(&skill("format-code"), &config, &tmp.path().join("x.md"));
         assert!(!codes(&r).contains(&"W010"));
+    }
+
+    fn fix_for<'a>(r: &'a LintResult, code: &str) -> Option<&'a str> {
+        r.errors
+            .iter()
+            .filter(|e| e.code == code)
+            .map(|e| e.fix.as_deref())
+            .chain(
+                r.warnings
+                    .iter()
+                    .filter(|w| w.code == code)
+                    .map(|w| w.fix.as_deref()),
+            )
+            .next()
+            .flatten()
+    }
+
+    #[test]
+    fn suggested_names_are_spec_valid() {
+        assert_eq!(suggested_name("Release_Notes"), "release-notes");
+        assert_eq!(suggested_name("  My  Skill!! "), "my-skill");
+        assert_eq!(suggested_name("-demo--x-"), "demo-x");
+        assert_eq!(suggested_name("Déploy"), "d-ploy");
+        assert_eq!(suggested_name("___"), "");
+        assert_eq!(suggested_name(&"a".repeat(70)).len(), 64);
+        assert_eq!(
+            suggested_name(&format!("{}-b", "a".repeat(63))),
+            "a".repeat(63)
+        );
+    }
+
+    #[test]
+    fn findings_carry_concrete_fixes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |dir: &str, content: &str| {
+            let d = tmp.path().join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            let f = d.join("SKILL.md");
+            std::fs::write(&f, content).unwrap();
+            lint_skill_at(&parse_skill(content).unwrap(), &LintConfig::default(), &f)
+        };
+
+        // E006 in a directory of the same (invalid) name: fix both.
+        let r = at(
+            "Release_Notes",
+            "---\nname: Release_Notes\ndescription: Writes release notes\n---\n",
+        );
+        assert_eq!(
+            fix_for(&r, "E006"),
+            Some("Set name: release-notes and rename the directory to release-notes")
+        );
+        assert!(fix_for(&r, "W007").unwrap().contains("Use when"));
+
+        // W010: either side can move when the directory is a valid name.
+        let r = at(
+            "csv-summary",
+            "---\nname: csv-report\ndescription: Summarise a CSV. Use when asked to profile a CSV.\n---\n",
+        );
+        assert_eq!(
+            fix_for(&r, "W010"),
+            Some("Rename the directory to csv-report, or set name: csv-summary")
+        );
+
+        // E005 without frontmatter: a full block, named after the directory.
+        let r = at("deploy-helper", "# Deploy helper\n\nDeploys things.\n");
+        let fix = fix_for(&r, "E005").unwrap();
+        assert!(fix.starts_with("Start SKILL.md with:\n---\nname: deploy-helper\n"));
+        assert!(fix.ends_with("\n---"));
+        // ...and E002 doesn't repeat it.
+        assert_eq!(fix_for(&r, "E002"), None);
+
+        // E005 with frontmatter but no name.
+        let r = at(
+            "formatter",
+            "---\ndescription: Format code. Use when asked to format.\n---\n# Formatter\n",
+        );
+        assert_eq!(
+            fix_for(&r, "E005"),
+            Some("Add to the frontmatter: name: formatter")
+        );
+
+        // Without a path, the name comes from the skill itself.
+        let r =
+            lint("---\nname: My Skill\ndescription: Format code. Use when asked to format.\n---\n");
+        assert_eq!(fix_for(&r, "E006"), Some("Set name: my-skill"));
+
+        // W009 suggests a name without the reserved word.
+        let r =
+            lint("---\nname: claude-helper\ndescription: Help. Use when asked for help.\n---\n");
+        assert_eq!(
+            fix_for(&r, "W009"),
+            Some("Rename the skill without `claude` or `anthropic`, e.g. helper")
+        );
+
+        // Every finding on a clean skill: none. Every finding pruf emits by
+        // default on a messy one: has a fix.
+        let messy = lint(&format!(
+            "---\nname: Bad_Name\ndescription: short\n---\n\nTODO\n{}\n## A\n## B\n",
+            "x".repeat(250)
+        ));
+        for e in &messy.errors {
+            assert!(e.fix.is_some(), "{} has no fix", e.code);
+        }
+        for w in &messy.warnings {
+            assert!(w.fix.is_some(), "{} has no fix", w.code);
+        }
     }
 
     #[test]

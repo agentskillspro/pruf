@@ -87,7 +87,11 @@ pub async fn run(path: Option<PathBuf>, format: Format, max_tokens: Option<usize
 
     if reports.is_empty() {
         let where_ = path.map_or_else(
-            || "the project or ~/.claude/skills".to_string(),
+            || {
+                "the project (.claude/skills, .agents/skills) or your personal skills \
+                 (~/.claude/skills, ~/.agents/skills, ~/.codex/skills)"
+                    .to_string()
+            },
             |p| p.display().to_string(),
         );
         println!("No SKILL.md files found in {where_}.");
@@ -126,11 +130,26 @@ fn print_report(report: &FileReport) {
     );
     for error in &result.errors {
         println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
+        print_fix(error.fix.as_deref());
     }
     for warning in &result.warnings {
         println!(
             "  \x1b[33mWARN\x1b[0m  [{}]: {}",
             warning.code, warning.message
         );
+        print_fix(warning.fix.as_deref());
+    }
+}
+
+/// An indented `fix:` line under a finding; multi-line fixes stay aligned.
+pub fn print_fix(fix: Option<&str>) {
+    if let Some(fix) = fix {
+        let mut lines = fix.lines();
+        if let Some(first) = lines.next() {
+            println!("         \x1b[2mfix:\x1b[0m {first}");
+        }
+        for line in lines {
+            println!("              {line}");
+        }
     }
 }

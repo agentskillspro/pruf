@@ -3,9 +3,9 @@ source: crates/pruf-cli/tests/cli_integration.rs
 expression: "snapshot_output(&p, &[\"ci\", \".\", \"--format\", \"github\"])"
 ---
 exit: Some(1)
-::warning file=.claude/skills/commit-helper/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")
+::warning file=.claude/skills/commit-helper/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")%0AFix: End the description with "Use when ..." naming the requests it should handle
 ::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf::FAIL Deploy helper (quality 60 < 70, tokens 10)
-::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf E005::No YAML frontmatter (required by the Agent Skills spec)
+::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf E005::No YAML frontmatter (required by the Agent Skills spec)%0AFix: Start SKILL.md with:%0A---%0Aname: no-frontmatter%0Adescription: <what it does>. Use when <the requests it should handle>.%0A---
 ::error file=.claude/skills/no-frontmatter/SKILL.md,title=pruf E002::No `description` in frontmatter (required by the spec; agents match prompts against it)
-::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")
-::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W004::Contains TODO or FIXME comments
+::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W007::Description doesn't say when to use it (add "Use when ...")%0AFix: End the description with "Use when ..." naming the requests it should handle
+::warning file=.claude/skills/pdf-tables/SKILL.md,title=pruf W004::Contains TODO or FIXME comments%0AFix: Finish or remove the TODO/FIXME notes
