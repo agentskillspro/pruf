@@ -8,7 +8,9 @@ All notable changes to pruf are documented here. The format follows
 
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
-[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf) -->
+[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
+and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, Releasing step 3),
+[![Marketplace](https://img.shields.io/badge/marketplace-pruf%20Agent%20Skills%20check-blue?logo=github)](https://github.com/marketplace/actions/pruf-agent-skills-check) -->
 
 ### Added
 - GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
@@ -64,7 +66,8 @@ All notable changes to pruf are documented here. The format follows
 - `compare` (CLI and MCP) share one engine; failed runs are excluded from the
   metrics and too few successful runs give an "inconclusive" verdict.
 - The MCP server handles requests concurrently and supports cancellation.
-- The GitHub Action defaults to the pruf release it shipped with.
+- The GitHub Action defaults to the pruf release it shipped with, and is named
+  "pruf Agent Skills check" so it can be listed on the GitHub Marketplace.
 
 ### Fixed
 - `improve --apply` writes valid YAML (quoted scalars), re-checks the result
