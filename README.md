@@ -40,10 +40,10 @@ Prebuilt binaries for Linux (static), macOS and Windows are on the
 ### "My skill doesn't trigger"
 
 ```sh
-pruf why-not .claude/skills/code-review "save my changes"
+pruf why-not .claude/skills/code-review "look over my work before I merge it"
 ```
 
-![pruf why-not output: the code-review skill probably won't fire for "save my changes", a lexical overlap of 0.00 against pruf's 0.60 match threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
+![pruf why-not output: the code-review skill probably won't fire for "look over my work before I merge it": none of the prompt's 3 key words are in its description, the missing words, and a suggested description that keeps the current one](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
 
 You get:
 
