@@ -192,6 +192,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 pruf is part of [AgentSkillsPro](https://www.agentskillspro.com), alongside:
 
 - [kungfu](https://kungfu.agentskillspro.com): skill security scanning;
-- [serum](https://serum.agentskillspro.com): model behaviour testing.
+- [serum](https://serum.agentskillspro.com): model behaviour testing;
+- [promptel](https://promptel.agentskillspro.com): typed prompt files you can compile into skills.
 
 MIT licensed.
