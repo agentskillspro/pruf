@@ -7,14 +7,15 @@ use anstream::{eprintln, println};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 
-use crate::api::{self, ApiError, Client, NewListing};
+use crate::api::{self, ApiError, Client, ListingSettings, NewListing};
 use crate::commands::check::lint_file;
 use crate::commands::registry::{self, MAX_BUNDLE_BYTES};
 use crate::discover;
 
 pub struct Options {
     pub path: PathBuf,
-    /// `None`: 1.0.0 for a new listing, the listed version otherwise.
+    /// `None`: the `version` in SKILL.md, else 1.0.0 for a new listing and
+    /// the listed version for an existing one.
     pub version: Option<String>,
     pub price_cents: Option<i64>,
     pub vertical: Option<String>,
@@ -124,6 +125,13 @@ pub async fn run(o: Options) -> Result<()> {
         bail!("publishing needs an AgentSkillsPro account: run `pruf login` first");
     }
 
+    // The version: --skill-version, else what SKILL.md declares.
+    let declared = declared_version(&skill);
+    let wanted = o.version.clone().or(declared);
+    if let Some(v) = &wanted {
+        parse_version(v)?;
+    }
+
     let listing = NewListing {
         slug: skill.name.clone(),
         name: skill.name.clone(),
@@ -131,35 +139,111 @@ pub async fn run(o: Options) -> Result<()> {
         vertical: o.vertical.clone().unwrap_or_else(|| "general".into()),
         category: o.category.clone().unwrap_or_else(|| "general".into()),
         price_cents: o.price_cents.unwrap_or(0),
-        version: o.version.clone().unwrap_or_else(|| "1.0.0".into()),
+        version: wanted.clone().unwrap_or_else(|| "1.0.0".into()),
         private: o.private,
     };
-    // A listing that already exists is fine if it's ours: an earlier publish may
-    // have stopped before the upload. The upload-URL route is owner-only, so it
-    // tells us which case this is.
-    let resumed = match client.create_listing(&listing).await {
-        Ok(_) => false,
-        Err(ApiError::Conflict(_)) => true,
-        Err(e) => return Err(e.into()),
+    let slug = listing.slug.clone();
+    let taken = || {
+        anyhow::anyhow!(
+            "the name `{slug}` is already taken on AgentSkillsPro; rename the skill (its frontmatter `name`)"
+        )
     };
-    let upload = match client.bundle_upload_url(&listing.slug).await {
-        Ok(u) => u,
-        Err(ApiError::Forbidden(_) | ApiError::NotFound(_)) if resumed => bail!(
-            "the name `{}` is already taken on AgentSkillsPro; rename the skill (its frontmatter `name`)",
-            listing.slug
+
+    // A new listing gets its first version. An existing one must be ours; then
+    // its settings are brought in line with the options first (so a listing
+    // made private is private before anything is uploaded), and the bundle
+    // goes up as a new version, in place with --replace, or not at all.
+    // Who can install it once published: (private, price in cents).
+    let mut audience = (listing.private, listing.price_cents);
+    let upload_version = match client.create_listing(&listing).await {
+        Ok(_) => Some(listing.version.clone()),
+        Err(ApiError::Conflict(_)) => {
+            let existing = match client.skill(&slug).await {
+                Ok(s) => s,
+                // Someone else's private listing is invisible to us.
+                Err(ApiError::NotFound(_)) => return Err(taken()),
+                Err(e) => return Err(e.into()),
+            };
+            let plan = plan_republish(&o, wanted.as_deref(), &existing)?;
+            audience = (
+                existing.private || plan.settings.private == Some(true),
+                plan.settings.price_cents.unwrap_or(existing.price_cents),
+            );
+            if !plan.settings.is_empty() {
+                update_settings(&client, &slug, &plan.settings, &taken).await?;
+                if !o.json {
+                    eprintln!("Updated `{slug}`: {}", describe(&plan.settings));
+                }
+            }
+            match plan.upload {
+                Upload::None => {
+                    if o.json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "slug": slug,
+                                "version": existing.version,
+                                "settings_updated": true,
+                                "uploaded": false,
+                            }))?
+                        );
+                    } else {
+                        println!(
+                            "\x1b[32m✓\x1b[0m Updated {slug}'s settings; {} is unchanged.",
+                            existing.version
+                        );
+                    }
+                    return Ok(());
+                }
+                Upload::Replace => {
+                    if !o.json {
+                        eprintln!(
+                            "Re-uploading {slug} {} in place (--replace).",
+                            existing.version
+                        );
+                    }
+                    None
+                }
+                Upload::Version(v) => {
+                    if !o.json {
+                        if v == existing.version {
+                            eprintln!(
+                                "`{slug}` {v} is listed under your account but has no bundle yet; uploading it."
+                            );
+                        } else {
+                            eprintln!(
+                                "Publishing {slug} {v} (the listing was at {}).",
+                                existing.version
+                            );
+                        }
+                    }
+                    Some(v)
+                }
+            }
+        }
+        // The API checks the plan and payout rules before it looks for an
+        // existing listing, so these come back for new and existing alike.
+        Err(ApiError::Forbidden(_)) if o.private => bail!(
+            "couldn't publish `{slug}` as private: private listings need an Enterprise plan. Nothing was uploaded"
+        ),
+        Err(ApiError::Forbidden(m)) => {
+            bail!("AgentSkillsPro won't let this account publish ({m}). Nothing was uploaded")
+        }
+        Err(ApiError::PaymentRequired(_)) => bail!(
+            "charging for `{slug}` needs a connected payout account (AgentSkillsPro console, Publisher). Nothing was uploaded"
         ),
         Err(e) => return Err(e.into()),
     };
-    if resumed {
-        let existing = client.skill(&listing.slug).await?;
-        check_republish(&o, &existing)?;
-        if !o.json {
-            eprintln!(
-                "`{}` {} is already listed under your account; uploading its bundle again.",
-                existing.slug, existing.version
-            );
-        }
-    }
+
+    let upload = match client
+        .bundle_upload_url(&slug, upload_version.as_deref())
+        .await
+    {
+        Ok(u) => u,
+        Err(ApiError::Forbidden(_) | ApiError::NotFound(_)) => return Err(taken()),
+        Err(ApiError::Conflict(m)) => bail!("{m}"),
+        Err(e) => return Err(e.into()),
+    };
     if let Some(max) = upload.max_bytes {
         anyhow::ensure!(
             bundle.len() as u64 <= max,
@@ -170,7 +254,9 @@ pub async fn run(o: Options) -> Result<()> {
         .put_bundle(&upload.upload_url, bundle)
         .await
         .context("uploading the bundle failed")?;
-    let confirmed = client.confirm_bundle(&listing.slug).await?;
+    let confirmed = client
+        .confirm_bundle(&slug, upload_version.as_deref())
+        .await?;
 
     if o.json {
         println!("{}", serde_json::to_string_pretty(&confirmed)?);
@@ -180,62 +266,132 @@ pub async fn run(o: Options) -> Result<()> {
             confirmed.slug, confirmed.version, lint.quality_score, confirmed.scan
         );
         println!("  https://www.agentskillspro.com/skills/{}", confirmed.slug);
+        let who = match audience {
+            (true, _) => "People in your workspace",
+            (false, p) if p > 0 => "Anyone who buys it",
+            _ => "Anyone",
+        };
         println!(
-            "  Anyone can now run: \x1b[36mpruf install {}\x1b[0m",
+            "  {who} can now run: \x1b[36mpruf install {}\x1b[0m",
             confirmed.slug
         );
     }
     Ok(())
 }
 
-/// Publishing again only re-uploads the bundle: the API has no way to change
-/// an existing listing's version, price or visibility. Refuse options that
-/// would silently not apply, and refuse to swap the files behind a version
-/// people already install unless asked to.
-fn check_republish(o: &Options, existing: &api::Skill) -> Result<()> {
-    let mut conflicts = Vec::new();
-    if o.private && !existing.private {
-        conflicts.push("--private: the listing is public".to_string());
-    }
-    if let Some(v) = o.version.as_ref().filter(|v| **v != existing.version) {
-        conflicts.push(format!(
-            "--skill-version {v}: the listing serves {}, and publishing a new version of an existing listing isn't supported yet",
-            existing.version
-        ));
-    }
-    if let Some(p) = o.price_cents.filter(|p| *p != existing.price_cents) {
-        conflicts.push(format!(
-            "--price-cents {p}: the listing costs {}",
-            existing.price_cents
-        ));
-    }
-    if let Some(v) = o.vertical.as_ref().filter(|v| **v != existing.vertical) {
-        conflicts.push(format!(
-            "--vertical {v}: the listing is in {}",
-            existing.vertical
-        ));
-    }
-    if let Some(c) = o.category.as_ref().filter(|c| **c != existing.category) {
-        conflicts.push(format!(
-            "--category {c}: the listing is in {}",
-            existing.category
-        ));
-    }
-    if !conflicts.is_empty() {
-        let list: String = conflicts.iter().map(|c| format!("\n  {c}")).collect();
+/// The version SKILL.md declares: top-level `version`, or `metadata.version`
+/// as the Agent Skills spec puts it.
+fn declared_version(skill: &pruf_core::Skill) -> Option<String> {
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    let custom = &skill.metadata.custom;
+    custom
+        .get("version")
+        .and_then(text)
+        .or_else(|| custom.get("metadata")?.get("version").and_then(text))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn parse_version(v: &str) -> Result<semver::Version> {
+    semver::Version::parse(v.strip_prefix('v').unwrap_or(v)).map_err(|_| {
+        anyhow::anyhow!(
+            "version `{v}` isn't SemVer (for example 1.2.0); set --skill-version or the `version` in SKILL.md"
+        )
+    })
+}
+
+/// What publishing to an existing listing should upload.
+#[derive(Debug, PartialEq)]
+enum Upload {
+    /// Settings only; the published bundle stays.
+    None,
+    /// Re-upload the current version's bundle in place (--replace).
+    Replace,
+    /// Upload this version: a newer one, or the listed one if it has no bundle yet.
+    Version(String),
+}
+
+#[derive(Debug, PartialEq)]
+struct Plan {
+    settings: ListingSettings,
+    upload: Upload,
+}
+
+/// Decide how to publish over an existing listing of ours.
+fn plan_republish(o: &Options, wanted: Option<&str>, existing: &api::Skill) -> Result<Plan> {
+    let settings = ListingSettings {
+        private: (o.private && !existing.private).then_some(true),
+        price_cents: o.price_cents.filter(|p| *p != existing.price_cents),
+        vertical: o.vertical.clone().filter(|v| *v != existing.vertical),
+        category: o.category.clone().filter(|c| *c != existing.category),
+    };
+    let slug = &existing.slug;
+    let current = &existing.version;
+    let target = wanted.unwrap_or(current);
+    let newer = match (parse_version(target), parse_version(current)) {
+        (Ok(t), Ok(c)) if t < c => bail!(
+            "`{slug}` is at {current}, and {target} is older. Publish a newer version: --skill-version, or `version` in SKILL.md"
+        ),
+        (Ok(t), Ok(c)) => t > c,
+        // A listed version that isn't SemVer: anything different is new.
+        _ => target.trim_start_matches('v') != current.trim_start_matches('v'),
+    };
+    let upload = if newer || existing.bundle_sha256.is_none() {
+        Upload::Version(target.trim_start_matches('v').to_string())
+    } else if o.replace {
+        Upload::Replace
+    } else if !settings.is_empty() {
+        Upload::None
+    } else {
         bail!(
-            "`{}` is already listed under your account, and publish can't change it:{list}\nNothing was uploaded. Change the listing in the AgentSkillsPro console, or drop these options to re-upload the bundle as listed",
-            existing.slug
-        );
+            "`{slug}` {current} is already published. To publish changes, bump the version (--skill-version, or `version` in SKILL.md); --replace re-uploads {current} in place"
+        )
+    };
+    Ok(Plan { settings, upload })
+}
+
+/// Change the listing's settings, with errors that say what to do.
+async fn update_settings(
+    client: &Client,
+    slug: &str,
+    settings: &ListingSettings,
+    taken: &dyn Fn() -> anyhow::Error,
+) -> Result<()> {
+    match client.update_listing(slug, settings).await {
+        Ok(_) => Ok(()),
+        Err(ApiError::NotFound(_)) => Err(taken()),
+        Err(ApiError::Forbidden(_)) if settings.private == Some(true) => bail!(
+            "couldn't make `{slug}` private: private listings need an Enterprise plan. Nothing was uploaded"
+        ),
+        Err(ApiError::Forbidden(_)) => Err(taken()),
+        Err(ApiError::PaymentRequired(_)) => bail!(
+            "charging for `{slug}` needs a connected payout account (AgentSkillsPro console, Publisher). Nothing was uploaded"
+        ),
+        Err(ApiError::BadRequest(m)) => bail!("AgentSkillsPro refused the settings: {m}"),
+        Err(e) => Err(e.into()),
     }
-    if existing.bundle_sha256.is_some() && !o.replace {
-        bail!(
-            "`{slug}` {version} is already published. Uploading again changes what everyone running `pruf install {slug}` gets, under the same version. Pass --replace to do it anyway",
-            slug = existing.slug,
-            version = existing.version
-        );
+}
+
+/// "private, price 500, vertical legal", for messages.
+fn describe(s: &ListingSettings) -> String {
+    let mut parts = Vec::new();
+    if s.private == Some(true) {
+        parts.push("private".to_string());
     }
-    Ok(())
+    if let Some(p) = s.price_cents {
+        parts.push(format!("price {p} cents"));
+    }
+    if let Some(v) = &s.vertical {
+        parts.push(format!("vertical {v}"));
+    }
+    if let Some(c) = &s.category {
+        parts.push(format!("category {c}"));
+    }
+    parts.join(", ")
 }
 
 fn human(bytes: u64) -> String {

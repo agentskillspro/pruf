@@ -840,8 +840,34 @@ async fn publish_resumes_own_unfinished_listing() {
     run(cmd)
         .await
         .success()
-        .stderr(predicate::str::contains("uploading its bundle again"))
+        .stderr(predicate::str::contains("has no bundle yet; uploading it"))
         .stdout(predicate::str::contains("Published code-review"));
+    // The listed version, named, so the API records it as a version.
+    assert_eq!(
+        request_body(&env, "POST", "/v1/marketplace/listings/code-review/bundle").await,
+        json!({ "version": "1.0.0" })
+    );
+}
+
+/// The JSON body of the first request to `method path`.
+async fn request_body(env: &Env, method: &str, path: &str) -> serde_json::Value {
+    let reqs = env.server.received_requests().await.unwrap();
+    let r = reqs
+        .iter()
+        .find(|r| r.method.as_str() == method && r.url.path() == path)
+        .unwrap_or_else(|| panic!("no {method} {path}"));
+    serde_json::from_slice(&r.body).unwrap()
+}
+
+/// Request lines in order, e.g. `PATCH /v1/marketplace/listings/code-review`.
+async fn request_log(env: &Env) -> Vec<String> {
+    env.server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| format!("{} {}", r.method, r.url.path()))
+        .collect()
 }
 
 /// The listing as `GET /v1/skills/code-review` returns it, with `fields` on top.
@@ -875,6 +901,13 @@ async fn mock_own_listing(env: &Env, fields: serde_json::Value) {
         .mount(&env.server)
         .await;
     mock_existing_listing(env, fields).await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1/marketplace/listings/code-review"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "slug": "code-review", "name": "code-review", "version": "1.0.0"
+        })))
+        .mount(&env.server)
+        .await;
     Mock::given(method("PUT"))
         .and(path("/bucket/up"))
         .respond_with(ResponseTemplate::new(200))
@@ -900,20 +933,151 @@ async fn uploaded(env: &Env) -> bool {
         .any(|r| r.method.as_str() == "PUT")
 }
 
+/// Options that differ from an existing listing change its settings, before
+/// anything is uploaded; with nothing new to upload, that's all that happens.
 #[tokio::test]
-async fn republish_refuses_options_it_cannot_apply() {
-    for (args, expect) in [
-        (vec!["--private"], "--private: the listing is public"),
-        (vec!["--skill-version", "2.0.0"], "new version"),
+async fn republish_changes_listing_settings_first() {
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish")
+        .arg(&dir)
+        .args(["--private", "--price-cents", "0", "--vertical", "legal"])
+        .env("PRUF_API_KEY", "aspk_pub");
+    run(cmd)
+        .await
+        .success()
+        .stderr(predicate::str::contains(
+            "Updated `code-review`: private, vertical legal",
+        ))
+        .stdout(predicate::str::contains("1.0.0 is unchanged"));
+    // Only what differs is sent (the price already is 0), and nothing uploads.
+    assert_eq!(
+        request_body(&env, "PATCH", "/v1/marketplace/listings/code-review").await,
+        json!({ "private": true, "vertical": "legal" })
+    );
+    assert!(!uploaded(&env).await);
+
+    // With --replace the bundle goes up too, after the settings.
+    let env = Env::new().await;
+    let dir = env.write_skill("code-review", SKILL);
+    mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+    let mut cmd = env.pruf();
+    cmd.arg("publish")
+        .arg(&dir)
+        .args(["--private", "--replace"])
+        .env("PRUF_API_KEY", "aspk_pub");
+    run(cmd).await.success();
+    let log = request_log(&env).await;
+    let at = |line: &str| {
+        log.iter()
+            .position(|l| l == line)
+            .unwrap_or_else(|| panic!("{line}: {log:?}"))
+    };
+    assert!(
+        at("PATCH /v1/marketplace/listings/code-review") < at("PUT /bucket/up"),
+        "{log:?}"
+    );
+    // In place: no version named.
+    assert_eq!(
+        request_body(&env, "POST", "/v1/marketplace/listings/code-review/bundle").await,
+        json!({})
+    );
+}
+
+/// A newer version, from the flag or from SKILL.md, is published as a new
+/// version of the listing.
+#[tokio::test]
+async fn republish_newer_version_uploads_that_version() {
+    for (args, content, want) in [
+        (vec!["--skill-version", "1.1.0"], SKILL.to_string(), "1.1.0"),
         (
-            vec!["--price-cents", "500"],
-            "--price-cents 500: the listing costs 0",
+            vec![],
+            SKILL.replacen("---\n", "---\nversion: 1.2.0\n", 1),
+            "1.2.0",
         ),
-        (vec!["--vertical", "legal"], "--vertical legal"),
+        (
+            vec![],
+            SKILL.replacen("---\n", "---\nmetadata:\n  version: \"2.0.0\"\n", 1),
+            "2.0.0",
+        ),
+    ] {
+        let env = Env::new().await;
+        let dir = env.write_skill("code-review", &content);
+        mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+        let mut cmd = env.pruf();
+        cmd.arg("publish")
+            .arg(&dir)
+            .args(&args)
+            .env("PRUF_API_KEY", "aspk_pub");
+        run(cmd)
+            .await
+            .success()
+            .stderr(predicate::str::contains(format!(
+                "Publishing code-review {want} (the listing was at 1.0.0)"
+            )));
+        for p in [
+            "/v1/marketplace/listings/code-review/bundle",
+            "/v1/marketplace/listings/code-review/bundle/confirm",
+        ] {
+            assert_eq!(
+                request_body(&env, "POST", p).await,
+                json!({ "version": want }),
+                "{p}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn republish_refuses_an_older_or_invalid_version() {
+    for (args, expect) in [
+        (
+            vec!["--skill-version", "0.9.0"],
+            "is at 1.0.0, and 0.9.0 is older",
+        ),
+        (vec!["--skill-version", "two"], "isn't SemVer"),
     ] {
         let env = Env::new().await;
         let dir = env.write_skill("code-review", SKILL);
-        mock_own_listing(&env, json!({})).await;
+        mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+        let mut cmd = env.pruf();
+        cmd.arg("publish")
+            .arg(&dir)
+            .args(&args)
+            .env("PRUF_API_KEY", "aspk_pub");
+        run(cmd)
+            .await
+            .code(2)
+            .stderr(predicate::str::contains(expect));
+        assert!(!uploaded(&env).await, "{args:?}");
+    }
+}
+
+/// The API checks plan and payout rules when creating a listing, before it
+/// reports that one exists: those refusals need the same instructions.
+#[tokio::test]
+async fn publish_explains_plan_and_payout_refusals_on_create() {
+    for (status, args, expect) in [
+        (
+            403,
+            vec!["--private"],
+            "private listings need an Enterprise plan",
+        ),
+        (
+            402,
+            vec!["--price-cents", "900"],
+            "needs a connected payout account",
+        ),
+    ] {
+        let env = Env::new().await;
+        let dir = env.write_skill("code-review", SKILL);
+        Mock::given(method("POST"))
+            .and(path("/v1/marketplace/listings"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({ "error": "no" })))
+            .mount(&env.server)
+            .await;
         let mut cmd = env.pruf();
         cmd.arg("publish")
             .arg(&dir)
@@ -924,7 +1088,46 @@ async fn republish_refuses_options_it_cannot_apply() {
             .code(2)
             .stderr(predicate::str::contains(expect))
             .stderr(predicate::str::contains("Nothing was uploaded"));
-        assert!(!uploaded(&env).await, "{args:?} still uploaded");
+        assert!(!uploaded(&env).await, "{args:?}");
+    }
+}
+
+/// The API's refusals become instructions, and nothing is uploaded.
+#[tokio::test]
+async fn republish_explains_settings_the_account_cannot_have() {
+    for (status, args, expect) in [
+        (
+            403,
+            vec!["--private"],
+            "private listings need an Enterprise plan",
+        ),
+        (
+            402,
+            vec!["--price-cents", "900"],
+            "needs a connected payout account",
+        ),
+    ] {
+        let env = Env::new().await;
+        let dir = env.write_skill("code-review", SKILL);
+        Mock::given(method("PATCH"))
+            .and(path("/v1/marketplace/listings/code-review"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({ "error": "no" })))
+            .mount(&env.server)
+            .await;
+        mock_own_listing(&env, json!({ "bundle_sha256": "ab".repeat(32) })).await;
+        let mut cmd = env.pruf();
+        cmd.arg("publish")
+            .arg(&dir)
+            .args(&args)
+            .arg("--skill-version")
+            .arg("1.1.0")
+            .env("PRUF_API_KEY", "aspk_pub");
+        run(cmd)
+            .await
+            .code(2)
+            .stderr(predicate::str::contains(expect))
+            .stderr(predicate::str::contains("Nothing was uploaded"));
+        assert!(!uploaded(&env).await, "{args:?}");
     }
 }
 

@@ -297,6 +297,25 @@ pub struct NewListing {
     pub private: bool,
 }
 
+/// `PATCH /v1/marketplace/listings/:slug`: settings to change; `None` keeps one.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct ListingSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_cents: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+}
+
+impl ListingSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// `POST /v1/marketplace/listings/:slug/bundle`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UploadUrl {
@@ -743,13 +762,37 @@ impl Client {
         self.post("/v1/marketplace/listings", l, &l.slug).await
     }
 
-    pub async fn bundle_upload_url(&self, slug: &str) -> Result<UploadUrl, ApiError> {
+    /// A URL to upload a bundle to. With `version`, the bundle is that
+    /// version (the current one, or a newer one that becomes current on
+    /// confirm); without, it replaces the current version's bundle in place.
+    pub async fn bundle_upload_url(
+        &self,
+        slug: &str,
+        version: Option<&str>,
+    ) -> Result<UploadUrl, ApiError> {
         self.post(
             &format!("/v1/marketplace/listings/{}/bundle", urlencode(slug)),
-            &serde_json::json!({}),
+            &version_body(version),
             slug,
         )
         .await
+    }
+
+    /// Change an existing listing's settings (owner only).
+    pub async fn update_listing(
+        &self,
+        slug: &str,
+        settings: &ListingSettings,
+    ) -> Result<Skill, ApiError> {
+        let path = format!("/v1/marketplace/listings/{}", urlencode(slug));
+        let res = self
+            .send(
+                || self.request(reqwest::Method::PATCH, &path).json(settings),
+                false,
+                &path,
+            )
+            .await?;
+        self.decode(res, slug).await
     }
 
     /// PUT straight to object storage. No bearer token: the URL is the grant.
@@ -771,16 +814,28 @@ impl Client {
         Ok(())
     }
 
-    pub async fn confirm_bundle(&self, slug: &str) -> Result<BundleConfirmed, ApiError> {
+    pub async fn confirm_bundle(
+        &self,
+        slug: &str,
+        version: Option<&str>,
+    ) -> Result<BundleConfirmed, ApiError> {
         self.post(
             &format!(
                 "/v1/marketplace/listings/{}/bundle/confirm",
                 urlencode(slug)
             ),
-            &serde_json::json!({}),
+            &version_body(version),
             slug,
         )
         .await
+    }
+}
+
+/// `{"version": ...}` when a version is named, else `{}` (the current version).
+fn version_body(version: Option<&str>) -> serde_json::Value {
+    match version {
+        Some(v) => serde_json::json!({ "version": v }),
+        None => serde_json::json!({}),
     }
 }
 
