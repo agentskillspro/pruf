@@ -22,11 +22,13 @@
 pub mod adapters;
 pub mod config;
 pub mod error;
+pub mod install;
+pub mod process;
 pub mod traits;
 
 pub use config::HarnessConfig;
 pub use error::HarnessError;
-pub use traits::{ExecutionResult, Harness};
+pub use traits::{ExecutionResult, FailedInvocation, Harness};
 
 // Re-export adapters
 pub use adapters::aider::AiderHarness;

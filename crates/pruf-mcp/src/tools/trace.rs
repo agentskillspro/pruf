@@ -1,7 +1,7 @@
 //! skill/trace tool implementation
 
 use crate::server::McpError;
-use pruf_core::parse_skill;
+use pruf_core::load_skill;
 use pruf_harness::{HarnessConfig, HarnessType, create_harness};
 use serde::Deserialize;
 
@@ -24,14 +24,9 @@ pub async fn handle(arguments: serde_json::Value) -> Result<serde_json::Value, M
     })?;
 
     // Read and parse the SKILL.md file
-    let content = std::fs::read_to_string(&params.skill_path).map_err(|e| McpError {
+    let skill = load_skill(std::path::Path::new(&params.skill_path)).map_err(|e| McpError {
         code: -32000,
-        message: format!("Failed to read skill file: {}", e),
-    })?;
-
-    let skill = parse_skill(&content).map_err(|e| McpError {
-        code: -32000,
-        message: format!("Failed to parse skill: {}", e),
+        message: format!("Failed to load skill: {}", e),
     })?;
 
     let skill_name = skill.name.clone();

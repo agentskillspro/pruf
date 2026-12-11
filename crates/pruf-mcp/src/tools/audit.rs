@@ -1,6 +1,6 @@
 //! skill_audit tool implementation
 
-use pruf_core::{LintConfig, Skill, lint_skill, parse_skill};
+use pruf_core::{LintConfig, Skill, lint_skill, load_skill};
 use pruf_harness::{HarnessConfig, HarnessType};
 use serde::Deserialize;
 use serde_json::json;
@@ -22,10 +22,8 @@ pub async fn handle(arguments: serde_json::Value) -> Result<serde_json::Value, M
     let params: AuditParams = serde_json::from_value(arguments)
         .map_err(|e| McpError::invalid_params(format!("Invalid arguments: {e}")))?;
 
-    let content = std::fs::read_to_string(&params.skill_path)
-        .map_err(|e| McpError::tool(format!("Failed to read skill file: {e}")))?;
-    let skill =
-        parse_skill(&content).map_err(|e| McpError::tool(format!("Failed to parse skill: {e}")))?;
+    let skill = load_skill(std::path::Path::new(&params.skill_path))
+        .map_err(|e| McpError::tool(format!("Failed to load skill: {e}")))?;
 
     let lint_result = lint_skill(&skill, &LintConfig::default());
     let mut report = json!({

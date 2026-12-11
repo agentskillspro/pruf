@@ -20,6 +20,51 @@ All notable changes to pruf are documented here. The format follows
 - `pruf search --like <skill>`: marketplace skills that compete with yours.
 - `pruf submit <github-repo>`: ask AgentSkillsPro to crawl a repo and list
   the skills that pass pruf (needs an account).
+- W010: a skill's `name` doesn't match its directory (Agent Skills spec).
+- `ci --allow-empty`, `ci --skip-unavailable-harness`; Action input `allow-empty`.
+- `publish --dry-run` (file list and sizes, no network), `--replace`,
+  `--include-sensitive-files`; `install --force`, `update --force`.
+- `bench` negative prompts (`!prompt` in a prompts file) with false
+  positives reported separately.
+
+### Changed
+- `why-not` reports a lexical overlap against pruf's match threshold instead
+  of claiming when Claude fires, and gives its own verdict for a skill that
+  fails pruf's checks or sets `disable-model-invocation: true`.
+- Lint messages say which rules are the Agent Skills spec and which are pruf
+  policy. E006 also rejects leading, trailing and doubled hyphens.
+- Frontmatter must start on line 1 with exact `---` delimiter lines; lint line
+  numbers are file lines.
+- `ci` fails when it finds no skills, can't read part of the tree, or the
+  requested `--harness` isn't available. Unknown `--format` values are rejected.
+- Runtime tests (`trace`, `ci --harness`, `bench`, `compare`, `improve`, MCP
+  `skill_trace`/`skill_compare`) install the real skill directory, run Claude
+  Code with `--strict-mcp-config`, and fail when the agent errors instead of
+  reporting "not triggered". A denied or failed Skill call doesn't count as a fire.
+- `compare` (CLI and MCP) share one engine; failed runs are excluded from the
+  metrics and too few successful runs give an "inconclusive" verdict.
+- The MCP server handles requests concurrently and supports cancellation.
+- The GitHub Action defaults to the pruf release it shipped with.
+
+### Fixed
+- `improve --apply` writes valid YAML (quoted scalars), re-checks the result
+  and replaces the file atomically.
+- `update` updates each skill where it was installed, not in the current project.
+- `bench` no longer panics on long non-ASCII prompts and fails when nothing
+  was measured.
+- `ci --summary` includes runtime results.
+
+### Security
+- Presigned upload/download URLs no longer appear in error messages.
+- Cloud CI refuses symlinks that leave the project and only uploads skills.
+- GitHub annotation properties are escaped.
+- Bundle downloads and unpacking are size-, entry- and type-limited; installs
+  are staged with rollback and refuse to overwrite skills pruf didn't install.
+- Saved credentials are only sent to the endpoint they were created for;
+  plain HTTP is refused except to localhost.
+- `publish` refuses likely secret files and never changes an existing
+  listing's privacy, price or version implicitly.
+- aider and opencode no longer run with auto-approval flags.
 
 ## [0.1.0]
 

@@ -4,7 +4,7 @@ use anstream::println;
 use anyhow::{Context, Result};
 use pruf_core::RewriteSuggestion;
 use pruf_harness::{HarnessConfig, HarnessType};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Default test prompts generated from the skill's description and triggers.
 fn generate_default_prompts(skill: &pruf_core::Skill) -> Vec<String> {
@@ -51,96 +51,24 @@ fn read_prompts_file(path: &PathBuf) -> Result<Vec<String>> {
         .collect())
 }
 
-/// Apply the rewrite suggestion to the SKILL.md content.
-///
-/// Updates the description paragraph and adds new triggers to the frontmatter.
-fn apply_suggestion(original_content: &str, suggestion: &RewriteSuggestion) -> String {
-    let mut result = original_content.to_string();
-
-    // Replace description in the markdown body (first paragraph after H1).
-    if !suggestion.original_description.is_empty()
-        && suggestion.suggested_description != suggestion.original_description
-    {
-        // Try to find and replace the original description text.
-        if let Some(pos) = result.find(&suggestion.original_description) {
-            result = format!(
-                "{}{}{}",
-                &result[..pos],
-                suggestion.suggested_description,
-                &result[pos + suggestion.original_description.len()..]
-            );
+/// Write `content` to `path` atomically: a temp file in the same directory,
+/// then a rename, so a failed write never leaves a half-written SKILL.md.
+fn write_atomic(path: &Path, content: &str) -> Result<()> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    let dir = dir.unwrap_or_else(|| Path::new("."));
+    let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{file_name}.pruf-{}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        std::fs::write(&tmp, content)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
         }
-    }
-
-    // Add new triggers to the frontmatter.
-    if !suggestion.added_triggers.is_empty() && result.trim().starts_with("---") {
-        // Find the closing --- of frontmatter.
-        let rest = &result[3..];
-        if let Some(end_pos) = rest.find("\n---") {
-            let frontmatter = &rest[..end_pos];
-
-            // Check if triggers section already exists.
-            if frontmatter.contains("triggers:") {
-                // Append new triggers after existing triggers block.
-                // Find the last trigger line.
-                let fm_lines: Vec<&str> = frontmatter.lines().collect();
-                let mut new_fm_lines: Vec<String> = Vec::new();
-                let mut in_triggers = false;
-                let mut triggers_done = false;
-
-                for line in &fm_lines {
-                    new_fm_lines.push(line.to_string());
-
-                    if line.trim().starts_with("triggers:") {
-                        in_triggers = true;
-                    } else if in_triggers && !triggers_done {
-                        // We're in the triggers block; check if this line is a trigger entry.
-                        if !line.trim().starts_with("- ") && !line.trim().is_empty() {
-                            // End of triggers block; insert new triggers before this line.
-                            in_triggers = false;
-                            triggers_done = true;
-                            let last = new_fm_lines.pop();
-                            for trigger in &suggestion.added_triggers {
-                                new_fm_lines.push(format!("  - {}", trigger));
-                            }
-                            new_fm_lines.extend(last);
-                        }
-                    }
-                }
-
-                // If we reached the end while still in triggers, append them.
-                if in_triggers && !triggers_done {
-                    for trigger in &suggestion.added_triggers {
-                        new_fm_lines.push(format!("  - {}", trigger));
-                    }
-                }
-
-                let new_frontmatter = new_fm_lines.join("\n");
-                result = format!("---\n{}{}", new_frontmatter, &result[3 + end_pos..]);
-            } else {
-                // No triggers section; add one.
-                let trigger_yaml: String = suggestion
-                    .added_triggers
-                    .iter()
-                    .map(|t| format!("  - {}", t))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-
-                result = format!(
-                    "---\n{}triggers:\n{}\n{}",
-                    if frontmatter.is_empty() {
-                        String::new()
-                    } else {
-                        format!("{}\n", frontmatter)
-                    },
-                    trigger_yaml,
-                    &result[3 + end_pos..]
-                );
-            }
-        }
-    }
-
-    result
+        std::fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        anyhow::Error::new(e).context(format!("Failed to write updated skill: {}", path.display()))
+    })
 }
 
 pub async fn run(
@@ -154,8 +82,10 @@ pub async fn run(
     // 1. Read and parse the SKILL.md file.
     let content = std::fs::read_to_string(&skill_path)
         .with_context(|| format!("Failed to read skill file: {}", skill_path.display()))?;
-    let skill = pruf_core::parse_skill(&content)
+    let mut skill = pruf_core::parse_skill(&content)
         .with_context(|| format!("Failed to parse skill: {}", skill_path.display()))?;
+    // Runtime tests install the skill's directory, not just its text.
+    skill.source_path = Some(skill_path.clone());
 
     if !json {
         println!("Improving: {}", skill.name);
@@ -205,10 +135,10 @@ pub async fn run(
             }
         }
     } else {
-        // Harness not available: fall back to semantic overlap scoring.
+        // Harness not available: fall back to pruf's lexical overlap heuristic.
         if !json {
             println!(
-                "Harness '{}' not available. Using semantic overlap scoring instead.",
+                "Harness '{}' not available. Using pruf's lexical overlap heuristic instead.",
                 harness_type
             );
         }
@@ -255,24 +185,32 @@ pub async fn run(
     let failed_refs: Vec<&str> = failed_prompts.iter().map(|s| s.as_str()).collect();
     let suggestion = pruf_core::suggest_rewrite(&skill, &failed_refs);
 
-    // 6. Display results.
-    if json {
-        print_json(&suggestion, &passed_prompts, &failed_prompts, apply)?;
-    } else {
+    // 6. Display the suggestion.
+    if !json {
         print_text(&suggestion, &failed_prompts);
     }
 
-    // 7. Apply changes if requested.
+    // 7. Apply changes if requested. The edit is checked before anything is
+    //    written, and "applied" is only reported once the write succeeded.
     let should_apply = apply && !dry_run;
+    let changed = suggestion.suggested_description != suggestion.original_description
+        || !suggestion.added_triggers.is_empty();
+    let mut applied = false;
 
-    if should_apply {
-        let new_content = apply_suggestion(&content, &suggestion);
-        std::fs::write(&skill_path, &new_content)
-            .with_context(|| format!("Failed to write updated skill: {}", skill_path.display()))?;
-        if !json {
-            println!("\nChanges written to: {}", skill_path.display());
-        }
-    } else if !json {
+    if should_apply && changed {
+        let new_content = pruf_core::apply_suggestion(&content, &suggestion)
+            .with_context(|| format!("couldn't update {}", skill_path.display()))?;
+        write_atomic(&skill_path, &new_content)?;
+        applied = true;
+    }
+
+    if json {
+        print_json(&suggestion, &passed_prompts, &failed_prompts, applied)?;
+    } else if applied {
+        println!("\nChanges written to: {}", skill_path.display());
+    } else if should_apply {
+        println!("\nNothing to change.");
+    } else {
         if apply && dry_run {
             println!("\n--apply and --dry-run both set; no changes written.");
         } else {

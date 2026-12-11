@@ -31,6 +31,10 @@ jobs:
           if [ "$tag" != "$crate" ]; then
             echo "::error::tag v$tag does not match pruf crate version $crate"; exit 1
           fi
+          action=$(yq '.inputs.version.default' action.yml)
+          if [ "$action" != "$tag" ]; then
+            echo "::error::action.yml inputs.version.default is $action; set it to $tag so the action runs this release"; exit 1
+          fi
           echo "version=$tag" >> "$GITHUB_OUTPUT"
       - run: cargo test --workspace --locked
       - run: cargo publish --workspace --dry-run --locked
@@ -89,7 +93,7 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [preflight, build]
+    needs: [preflight, build, npm-preflight]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,14 +116,33 @@ jobs:
             artifacts/*
             install.sh
           prerelease: ${{ contains(needs.preflight.outputs.version, '-') }}
-      - name: Move the major-version tag (uses agentskillspro/pruf@v0)
-        if: "!contains(needs.preflight.outputs.version, '-')"
+
+  npm-preflight:
+    name: npm packages work (${{ matrix.os }})
+    needs: [preflight, build]
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      # The exact tarballs that will be published, installed and run before
+      # anything immutable happens.
+      - name: Pack and smoke-test the release packages
+        shell: bash
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          major="v${VERSION%%.*}"
-          git tag -f "$major" "$GITHUB_SHA"
-          git push -f origin "refs/tags/$major"
+          node packages/npm/publish.mjs artifacts "$VERSION" --pack npm-pack
+          node packages/npm/smoke.mjs npm-pack "$VERSION" crates/pruf-cli/tests/fixtures/project
 
   docker:
     name: Publish container image
@@ -239,3 +262,22 @@ jobs:
           curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v${{ needs.preflight.outputs.version }}/install.sh" \
             | PRUF_VERSION="${{ needs.preflight.outputs.version }}" PRUF_INSTALL_DIR="$HOME/bin" sh
           "$HOME/bin/pruf" --version
+
+  promote:
+    name: Move the major-version tag
+    # Only once the release is installable: `uses: agentskillspro/pruf@v0`
+    # runs the npm package this tag's action.yml defaults to.
+    needs: [preflight, smoke, docker]
+    if: "!contains(needs.preflight.outputs.version, '-')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point v<major> at this release
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          major="v${VERSION%%.*}"
+          git tag -f "$major" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$major"

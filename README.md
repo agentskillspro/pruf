@@ -16,8 +16,8 @@ npx @agentskillspro/pruf
 pruf finds every skill Claude Code would load (`.claude/skills/` and
 `~/.claude/skills/`). It reports:
 
-- skills that won't load at all;
-- descriptions Claude can't match prompts against;
+- skills that break the Agent Skills spec, so agents may not load them;
+- descriptions that don't say what prompts the skill is for;
 - pairs of skills that compete for the same prompts.
 
 It ends with the next command to run.
@@ -42,18 +42,20 @@ Prebuilt binaries for Linux (static), macOS and Windows are on the
 pruf why-not .claude/skills/code-review "save my changes"
 ```
 
-![pruf why-not output: the code-review skill probably won't fire for "save my changes", overlap 0.00 against a 0.60 threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
+![pruf why-not output: the code-review skill probably won't fire for "save my changes", a lexical overlap of 0.00 against pruf's 0.60 match threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
 
 You get:
 
 - a verdict;
-- how closely the prompt matches the skill's description;
-- the reason it won't fire;
+- how much of the prompt's wording the description covers (a lexical score,
+  not a model call);
+- the reason it's unlikely to match, including a broken skill or
+  `disable-model-invocation: true`;
 - a rewritten description that would match.
 
 Add `--all` to see which of your other skills claims the prompt instead. This
-works offline: it scores the text Claude matches against, so it's instant and
-free.
+works offline, so it's instant and free. To see what Claude actually does with
+the prompt, run `pruf trace` (below).
 
 ### "Are my skills fighting each other?"
 
@@ -61,21 +63,22 @@ free.
 enough that Claude may load the wrong one. Make each description name a
 distinct task, then run it again.
 
-### "Will Claude even load it?"
+### "Is it a valid skill?"
 
 ```sh
 pruf check .claude/skills/my-skill
 ```
 
-Every rule comes from the
-[Agent Skills spec](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview):
+The errors come from the
+[Agent Skills spec](https://agentskills.io/specification); the rest are pruf's
+own quality checks, and each message says which is which:
 
-- frontmatter is present with a `name` and a `description`;
-- the name is lowercase-hyphenated and at most 64 characters;
+- frontmatter on line 1 with a `name` and a `description`;
+- the name is lowercase-hyphenated, at most 64 characters, and matches its directory;
 - the description is at most 1,024 characters, has no XML, and says *when* to use the skill;
 - the body is under about 5k tokens.
 
-There are 16 rules in total; see [what each code means](https://pruf.agentskillspro.com/lint/).
+There are 17 rules in total; see [what each code means](https://pruf.agentskillspro.com/lint/).
 
 ### "Stop broken skills reaching main"
 
@@ -94,8 +97,11 @@ jobs:
 ```
 
 Problems show up as annotations on the pull request's diff, the job summary
-gets a table of every skill, and the job fails when a skill won't load or
-scores below the threshold. Other CI systems:
+gets a table of every skill, and the job fails when a skill fails a check or
+scores below the threshold. It also fails when it finds no skills at all, so a
+wrong `path` can't pass silently (`allow-empty: true` turns that off). Each
+release of the action runs the matching pruf release, so pinning the action
+pins the checks. Other CI systems:
 `npx -y @agentskillspro/pruf ci . --threshold 80`. See
 [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
 
@@ -116,9 +122,12 @@ pruf trace .claude/skills/code-review "review the diff on my branch"
 pruf bench .claude/skills/git-commit --prompts prompts.txt --iterations 3
 ```
 
-These need the `claude` CLI and use your Claude account. pruf installs the
-skill in a scratch project and runs Claude Code with only the Skill tool
-enabled, so nothing can touch your files. It then reports:
+These need the `claude` CLI and use your Claude account, so the skill and the
+prompt go to your model provider. pruf copies the skill directory as it is
+(regular files only, up to 5 MB) into a scratch project and runs Claude Code
+there with only the Skill tool, no MCP servers, project settings only and no
+permission bypass. If Claude Code fails (not logged in, an error result), the
+run fails instead of counting as "didn't fire". It then reports:
 
 - whether Claude Code loaded the skill;
 - whether Claude chose it, or another skill;
@@ -136,7 +145,8 @@ claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
 This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
-`skill_compare` tools. There's also a [skill](skill/SKILL.md) you can drop
+`skill_compare` tools. The first two run locally; the last two run your agent
+like `pruf trace` does. There's also a [skill](skill/SKILL.md) you can drop
 into `.claude/skills/pruf/`.
 
 ### "Is someone else's skill going to steal my prompts?"
@@ -154,6 +164,7 @@ yours, so you can make yours name the task only it does. No account needed.
 pruf search "code review"         # no account needed
 pruf install code-review
 pruf login                        # only for publishing, submitting and cloud CI
+pruf publish .claude/skills/my-skill --dry-run   # see exactly which files go up
 pruf publish .claude/skills/my-skill
 pruf submit https://github.com/you/your-skills
 ```
@@ -161,7 +172,9 @@ pruf submit https://github.com/you/your-skills
 Everything above works without an account. Logging in to
 [AgentSkillsPro](https://www.agentskillspro.com) adds publishing skills,
 submitting a GitHub repo for the marketplace to crawl, and running CI in the
-cloud. See [Cloud](https://pruf.agentskillspro.com/docs/cloud/).
+cloud. `publish` refuses files that look like secrets (`.env`, private keys,
+credential JSON), and your saved login is only ever sent to the server you
+logged in to. See [Cloud](https://pruf.agentskillspro.com/docs/cloud/).
 
 ## Docs
 

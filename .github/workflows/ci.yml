@@ -119,16 +119,54 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  npm-wrapper:
-    name: npm wrapper
-    runs-on: ubuntu-latest
+  npm-package:
+    name: npm package (${{ matrix.os }})
+    # Build the wrapper + platform package exactly as release does, install the
+    # tarballs into a scratch project and run them. Nothing is published.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, archive: linux-x86_64 }
+          - { os: macos-latest, archive: darwin-arm64 }
+          - { os: windows-latest, archive: windows-x86_64 }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - working-directory: packages/npm/pruf
-        run: npm install --no-save --ignore-scripts typescript@5 @types/node@22 && npx tsc --noEmit
+      - run: cargo build --locked -p pruf
+      - name: Archive (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/pruf-${{ matrix.archive }}.tar.gz -C target/debug pruf
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Compress-Archive -Path target/debug/pruf.exe -DestinationPath artifacts/pruf-${{ matrix.archive }}.zip
+      - name: Pack and smoke-test
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="pruf") | .version')
+          node packages/npm/publish.mjs artifacts "$version" --pack npm-pack
+          node packages/npm/smoke.mjs npm-pack "$version" crates/pruf-cli/tests/fixtures/project
+
+  action-version:
+    name: Action runs this version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: action.yml's default version is the crate version
+        run: |
+          crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="pruf") | .version')
+          action=$(yq '.inputs.version.default' action.yml)
+          test "$crate" = "$action" || { echo "::error file=action.yml::inputs.version.default is $action, crate is $crate"; exit 1; }
 
   install-script:
     name: install.sh

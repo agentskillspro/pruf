@@ -76,9 +76,9 @@ enum Commands {
         /// SKILL.md file or directory (default: project + ~/.claude/skills)
         path: Option<PathBuf>,
 
-        /// Output format (text, json)
-        #[arg(short, long, default_value = "text")]
-        format: String,
+        /// Output format
+        #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
+        format: commands::check::Format,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -90,9 +90,9 @@ enum Commands {
         /// SKILL.md file or directory (default: project + ~/.claude/skills)
         path: Option<PathBuf>,
 
-        /// Output format (text, json)
-        #[arg(short, long, default_value = "text")]
-        format: String,
+        /// Output format
+        #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
+        format: commands::check::Format,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -167,13 +167,14 @@ enum Commands {
         #[arg(short, long)]
         prompt: Option<String>,
 
-        /// File with prompts (one per line) for boundary testing
+        /// File with prompts (one per line) for boundary testing; prefix a line
+        /// with `!` for a prompt the skill should NOT fire on
         #[arg(long)]
         prompts: Option<PathBuf>,
 
-        /// Number of iterations per prompt/model combination
-        #[arg(short, long, default_value = "1")]
-        iterations: usize,
+        /// Number of iterations per prompt/model combination (at least 1)
+        #[arg(short, long, default_value = "1", value_parser = clap::value_parser!(u32).range(1..))]
+        iterations: u32,
 
         /// Agent harness to use
         #[arg(long, default_value = "claude")]
@@ -228,13 +229,21 @@ enum Commands {
         #[arg(long, default_value = "70")]
         threshold: u8,
 
-        /// Agent harness for smoke testing
+        /// Agent harness for smoke testing; the build fails if it isn't installed
         #[arg(long)]
         harness: Option<String>,
 
-        /// Output format (text, github)
-        #[arg(long, default_value = "text")]
-        format: String,
+        /// With --harness: lint only (and pass) when the harness isn't installed
+        #[arg(long, requires = "harness")]
+        skip_unavailable_harness: bool,
+
+        /// Pass when no SKILL.md files are found (by default that fails the build)
+        #[arg(long)]
+        allow_empty: bool,
+
+        /// Output format
+        #[arg(long, value_enum, default_value_t = commands::ci::Format::Text)]
+        format: commands::ci::Format,
 
         /// Run the checks on AgentSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
@@ -272,25 +281,37 @@ enum Commands {
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Version to publish
-        #[arg(long, value_name = "VERSION", default_value = "1.0.0")]
-        skill_version: String,
+        /// Version of a new listing [default: 1.0.0]
+        #[arg(long, value_name = "VERSION")]
+        skill_version: Option<String>,
 
-        /// Price in cents (0 = free)
-        #[arg(long, default_value = "0")]
-        price_cents: i64,
+        /// Price in cents of a new listing (0 = free) [default: 0]
+        #[arg(long)]
+        price_cents: Option<i64>,
 
-        /// Industry vertical (legal, finance, healthcare, marketing, hr, general)
-        #[arg(long, default_value = "general")]
-        vertical: String,
+        /// Industry vertical of a new listing (legal, finance, healthcare, marketing, hr, general) [default: general]
+        #[arg(long)]
+        vertical: Option<String>,
 
-        /// Functional category
-        #[arg(long, default_value = "general")]
-        category: String,
+        /// Functional category of a new listing [default: general]
+        #[arg(long)]
+        category: Option<String>,
 
         /// Visible only to your workspace (Enterprise)
         #[arg(long)]
         private: bool,
+
+        /// Re-upload the files of a version that's already published
+        #[arg(long)]
+        replace: bool,
+
+        /// Upload files that look like secrets (.env, private keys, credentials)
+        #[arg(long)]
+        include_sensitive_files: bool,
+
+        /// List the files that would be uploaded, and stop
+        #[arg(long)]
+        dry_run: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -330,6 +351,10 @@ enum Commands {
         /// Install into this project's .claude/skills instead of ~/.claude/skills
         #[arg(long)]
         project: bool,
+
+        /// Replace a same-named skill pruf didn't install, or one you've edited
+        #[arg(long)]
+        force: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -372,6 +397,10 @@ enum Commands {
     Update {
         /// Skill name (omit to update all)
         name: Option<String>,
+
+        /// Overwrite skills you've edited since installing them
+        #[arg(long)]
+        force: bool,
 
         /// Output as JSON
         #[arg(long)]
@@ -458,7 +487,7 @@ async fn run(command: Commands) -> Result<bool> {
             skill,
             prompt,
             prompts,
-            iterations,
+            iterations as usize,
             harness,
             models,
             skills_dir,
@@ -477,20 +506,24 @@ async fn run(command: Commands) -> Result<bool> {
             path,
             threshold,
             harness,
+            skip_unavailable_harness,
+            allow_empty,
             format,
             cloud,
             timeout,
             summary,
         } => {
-            commands::ci::run(
+            commands::ci::run(commands::ci::Options {
                 path,
                 threshold,
                 harness,
+                skip_unavailable_harness,
+                allow_empty,
                 format,
                 cloud,
-                std::time::Duration::from_secs(timeout),
+                timeout: std::time::Duration::from_secs(timeout),
                 summary,
-            )
+            })
             .await
         }
         Commands::Mcp { port } => ok(commands::mcp::run(port).await),
@@ -503,6 +536,9 @@ async fn run(command: Commands) -> Result<bool> {
             vertical,
             category,
             private,
+            replace,
+            include_sensitive_files,
+            dry_run,
             json,
         } => ok(commands::publish::run(commands::publish::Options {
             path,
@@ -511,6 +547,9 @@ async fn run(command: Commands) -> Result<bool> {
             vertical,
             category,
             private,
+            replace,
+            include_sensitive: include_sensitive_files,
+            dry_run,
             json,
         })
         .await),
@@ -523,8 +562,9 @@ async fn run(command: Commands) -> Result<bool> {
         Commands::Install {
             name,
             project,
+            force,
             json,
-        } => ok(commands::install::run(name, project, json).await),
+        } => ok(commands::install::run(name, project, force, json).await),
         Commands::Search {
             query,
             like,
@@ -536,7 +576,9 @@ async fn run(command: Commands) -> Result<bool> {
             (None, None) => unreachable!("clap requires a query or --like"),
         }),
         Commands::Submit { repo, json } => ok(commands::submit::run(repo, json).await),
-        Commands::Update { name, json } => ok(commands::update::run(name, json).await),
+        Commands::Update { name, force, json } => {
+            ok(commands::update::run(name, force, json).await)
+        }
     }
 }
 

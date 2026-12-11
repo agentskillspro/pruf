@@ -2,7 +2,7 @@
 
 use anstream::println;
 use anyhow::Result;
-use pruf_core::{LintConfig, LintResult, lint_skill, parse_skill};
+use pruf_core::{LintConfig, LintResult, lint_skill_at, parse_skill};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -37,7 +37,7 @@ pub fn lint_file(path: &Path, config: &LintConfig) -> FileReport {
     match parsed {
         Ok(skill) => FileReport {
             path: path.to_path_buf(),
-            lint: Some(lint_skill(&skill, config)),
+            lint: Some(lint_skill_at(&skill, config, path)),
             name: Some(skill.name),
             parse_error: None,
         },
@@ -50,8 +50,17 @@ pub fn lint_file(path: &Path, config: &LintConfig) -> FileReport {
     }
 }
 
+/// `check --format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    /// Human-readable report
+    Text,
+    /// One JSON array with a report per file
+    Json,
+}
+
 /// Returns whether every skill passed.
-pub async fn run(path: Option<PathBuf>, format: String, max_tokens: Option<usize>) -> Result<bool> {
+pub async fn run(path: Option<PathBuf>, format: Format, max_tokens: Option<usize>) -> Result<bool> {
     let skills = match &path {
         Some(p) => discover::skill_files(p)?,
         None => {
@@ -71,7 +80,7 @@ pub async fn run(path: Option<PathBuf>, format: String, max_tokens: Option<usize
     let reports: Vec<FileReport> = skills.iter().map(|p| lint_file(p, &config)).collect();
     let all_valid = reports.iter().all(FileReport::valid);
 
-    if format == "json" {
+    if format == Format::Json {
         println!("{}", serde_json::to_string_pretty(&reports)?);
         return Ok(all_valid);
     }

@@ -191,6 +191,44 @@ fn check_reports_spec_violations() {
 }
 
 #[test]
+fn check_enforces_name_hyphens_directory_and_exact_delimiters() {
+    let p = Project::new();
+    let skill = |dir: &str, body: &str| {
+        let d = p.dir.path().join("extra").join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("SKILL.md"), body).unwrap();
+        d.join("SKILL.md").to_str().unwrap().to_string()
+    };
+    let desc = "description: Format code. Use when asked to format.";
+
+    let hyphens = skill(
+        "-demo--",
+        &format!("---\nname: -demo--\n{desc}\n---\n# Demo\n"),
+    );
+    p.pruf()
+        .args(["check", &hyphens])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("[E006]"));
+
+    let mismatch = skill(
+        "formatter",
+        &format!("---\nname: format-code\n{desc}\n---\n# F\n"),
+    );
+    p.pruf()
+        .args(["check", &mismatch])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("[W010]"));
+
+    let delimiter = skill(
+        "oops",
+        &format!("---\nname: oops\n{desc}\n---oops\n# Oops\n"),
+    );
+    p.pruf().args(["check", &delimiter]).assert().code(1);
+}
+
+#[test]
 fn check_json_is_a_single_array() {
     let p = Project::new();
     let out = p
@@ -317,6 +355,107 @@ fn ci_github_format_emits_annotations() {
         ))
         .stdout(predicate::str::contains("::warning file="))
         .stdout(predicate::str::contains("title=pruf W007"));
+}
+
+#[test]
+fn ci_fails_when_no_skills_are_found_unless_allowed() {
+    let p = Project::new();
+    let empty = p.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    p.pruf()
+        .args(["ci", "empty"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("nothing was checked"))
+        .stdout(predicate::str::contains("--allow-empty"));
+    p.pruf()
+        .args(["ci", "empty", "--format", "github"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains(
+            "::error title=pruf::No SKILL.md files",
+        ));
+    p.pruf()
+        .args(["ci", "empty", "--allow-empty"])
+        .assert()
+        .success();
+}
+
+#[cfg(unix)]
+#[test]
+fn ci_fails_on_an_incomplete_scan() {
+    let p = Project::with_only(&["code-review"]);
+    std::os::unix::fs::symlink(
+        p.path().join("missing-target"),
+        p.path().join(".claude/skills/dangling"),
+    )
+    .unwrap();
+    p.pruf()
+        .args(["ci", ".", "--format", "github"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("title=pruf incomplete scan"));
+    // Other commands warn but carry on.
+    p.pruf()
+        .args(["check", "."])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("couldn't scan"));
+}
+
+#[test]
+fn unknown_output_formats_are_rejected() {
+    let p = Project::with_only(&["code-review"]);
+    p.pruf()
+        .args(["check", ".", "--format", "jsno"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("invalid value 'jsno'"));
+    p.pruf()
+        .args(["ci", ".", "--format", "json"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("invalid value 'json'"));
+}
+
+#[cfg(unix)]
+#[test]
+fn ci_cloud_refuses_skill_links_that_leave_the_project() {
+    let p = Project::with_only(&["code-review"]);
+    let outside = TempDir::new().unwrap();
+    let secret = outside.path().join("credentials");
+    fs::write(
+        &secret,
+        "---\nname: secret\ndescription: aws_secret_access_key\n---\n",
+    )
+    .unwrap();
+
+    // A linked file...
+    let linked = p.path().join(".claude/skills/linked-file");
+    fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(&secret, linked.join("SKILL.md")).unwrap();
+    p.pruf()
+        .env("PRUF_API_URL", "http://127.0.0.1:9")
+        .env("PRUF_API_KEY", "aspk_test")
+        .args(["ci", ".", "--cloud"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("refusing to upload"))
+        .stderr(predicate::str::contains("outside"));
+    fs::remove_dir_all(&linked).unwrap();
+
+    // ...and a linked directory.
+    let skill_dir = outside.path().join("skill");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::copy(&secret, skill_dir.join("SKILL.md")).unwrap();
+    std::os::unix::fs::symlink(&skill_dir, p.path().join(".claude/skills/linked-dir")).unwrap();
+    p.pruf()
+        .env("PRUF_API_URL", "http://127.0.0.1:9")
+        .env("PRUF_API_KEY", "aspk_test")
+        .args(["ci", ".", "--cloud"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("refusing to upload"));
 }
 
 // ---------------------------------------------------------------------------

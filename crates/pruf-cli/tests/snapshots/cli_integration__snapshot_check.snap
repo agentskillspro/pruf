@@ -16,8 +16,8 @@ PASS git-commit (.claude/skills/git-commit/SKILL.md)
 
 FAIL Deploy helper (.claude/skills/no-frontmatter/SKILL.md)
   Tokens: 10 | Quality: 60/100
-  ERROR [E005]: No YAML frontmatter: Claude won't load this skill
-  ERROR [E002]: No `description` in frontmatter: Claude can't match prompts to it
+  ERROR [E005]: No YAML frontmatter (required by the Agent Skills spec)
+  ERROR [E002]: No `description` in frontmatter (required by the spec; agents match prompts against it)
 
 PASS pdf-tables (.claude/skills/pdf-tables/SKILL.md)
   Tokens: 10 | Quality: 70/100

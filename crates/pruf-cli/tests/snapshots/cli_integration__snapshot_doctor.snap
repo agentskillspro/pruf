@@ -10,7 +10,7 @@ pruf skills health check · 5 skills
   PASS   code-review       100      43  
   WARN   commit-helper      85      15  W007 Description doesn't say when to use it (add "Use when ...")
   PASS   git-commit        100      15  
-  FAIL   Deploy helper      60      10  E005 No YAML frontmatter: Claude won't load this skill
+  FAIL   Deploy helper      60      10  E005 No YAML frontmatter (required by the Agent Skills spec)
   WARN   pdf-tables         70      10  W007 Description doesn't say when to use it (add "Use when ...")
 
 Skills competing for the same prompts

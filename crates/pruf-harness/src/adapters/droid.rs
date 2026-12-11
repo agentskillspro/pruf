@@ -2,11 +2,11 @@
 
 use async_trait::async_trait;
 use pruf_core::Skill;
-use std::time::Instant;
 
 use crate::HarnessType;
 use crate::config::HarnessConfig;
 use crate::error::{HarnessError, Result};
+use crate::process;
 use crate::traits::{ExecutionResult, Harness};
 
 /// droid harness adapter
@@ -43,26 +43,11 @@ impl Harness for DroidHarness {
     }
 
     async fn is_available(&self) -> bool {
-        tokio::process::Command::new(self.binary_path())
-            .arg("--version")
-            .output()
-            .await
-            .is_ok()
+        self.version().await.is_ok()
     }
 
     async fn version(&self) -> Result<String> {
-        let output = tokio::process::Command::new(self.binary_path())
-            .arg("--version")
-            .output()
-            .await?;
-
-        if output.status.success() {
-            Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-        } else {
-            Err(HarnessError::ExecutionFailed(
-                "Failed to get version".to_string(),
-            ))
-        }
+        process::probe_version(self.binary_path()).await
     }
 
     async fn execute_skill(&self, skill: &Skill, prompt: &str) -> Result<ExecutionResult> {
@@ -88,10 +73,7 @@ impl Harness for DroidHarness {
         cmd.arg("--quiet")
             .arg("--non-interactive")
             .arg(&full_prompt)
-            .current_dir(&working_dir)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
+            .current_dir(&working_dir);
 
         // Set model if configured
         if let Some(ref model) = self.config.model {
@@ -108,26 +90,10 @@ impl Harness for DroidHarness {
             cmd.arg(arg);
         }
 
-        // 4. Execute with timeout
-        let start = Instant::now();
-        let output = tokio::time::timeout(self.config.timeout, cmd.output())
-            .await
-            .map_err(|_| HarnessError::Timeout(self.config.timeout.as_millis() as u64))?
-            .map_err(|e| HarnessError::ExecutionFailed(format!("Failed to execute droid: {e}")))?;
-        let latency_ms = start.elapsed().as_millis() as u64;
-
-        // 5. Process the results
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-        let exit_code = output.status.code().unwrap_or(-1);
-
-        if !output.status.success() {
-            tracing::warn!(
-                exit_code,
-                stderr = %stderr.trim(),
-                "droid process exited with non-zero status"
-            );
-        }
+        // 4. Run it, bounded by the timeout; a failed run is an error.
+        let run = process::run_checked(cmd, self.config.timeout, "droid").await?;
+        let latency_ms = run.latency_ms;
+        let stdout = run.stdout;
 
         // Parse response: droid outputs plain text; use raw stdout
         let response_text = stdout.trim().to_string();
@@ -135,7 +101,7 @@ impl Harness for DroidHarness {
         let tokens_used = response_text.len() / 4;
 
         // Determine if the skill was triggered
-        let triggered = output.status.success() && !response_text.is_empty();
+        let triggered = !response_text.is_empty();
 
         Ok(ExecutionResult {
             triggered,
@@ -144,6 +110,7 @@ impl Harness for DroidHarness {
             latency_ms,
             trace: None,
             invoked_skills: Vec::new(),
+            failed_invocations: Vec::new(),
         })
     }
 
