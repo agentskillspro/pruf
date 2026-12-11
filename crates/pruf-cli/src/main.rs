@@ -378,27 +378,28 @@ Examples:
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Version of a new listing [default: 1.0.0]
+        /// Version to publish [default: `version` in SKILL.md, else 1.0.0 for a new listing].
+        /// Newer than the listed version publishes a new version
         #[arg(long, value_name = "VERSION")]
         skill_version: Option<String>,
 
-        /// Price in cents of a new listing (0 = free) [default: 0]
+        /// Price in cents (0 = free) [default: 0 for a new listing]; changes an existing one
         #[arg(long)]
         price_cents: Option<i64>,
 
-        /// Industry vertical of a new listing (legal, finance, healthcare, marketing, hr, general) [default: general]
+        /// Industry vertical (legal, finance, healthcare, marketing, hr, general) [default: general]; changes an existing listing
         #[arg(long)]
         vertical: Option<String>,
 
-        /// Functional category of a new listing [default: general]
+        /// Functional category [default: general]; changes an existing listing
         #[arg(long)]
         category: Option<String>,
 
-        /// Visible only to your workspace (Enterprise)
+        /// Visible only to your workspace (Enterprise); also makes an existing listing private
         #[arg(long)]
         private: bool,
 
-        /// Re-upload the files of a version that's already published
+        /// Re-upload the files of the listed version in place instead of publishing a new version
         #[arg(long)]
         replace: bool,
 
