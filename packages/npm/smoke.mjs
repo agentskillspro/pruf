@@ -34,9 +34,20 @@ function check(what, ok, detail = "") {
 // A plain project that depends on the tarballs, like a user's would.
 const project = mkdtempSync(join(tmpdir(), "pruf-npm-smoke-"));
 writeFileSync(join(project, "package.json"), JSON.stringify({ name: "smoke", private: true }));
-const tarballs = readdirSync(packDir)
-  .filter((f) => f.endsWith(".tgz"))
+// The wrapper and this machine's platform package. A release packs all five
+// platforms, and npm refuses to install another platform's package directly
+// (EBADPLATFORM); through the wrapper's optionalDependencies it skips them.
+const platform = `-${process.platform}-${process.arch}-`;
+const all = readdirSync(packDir).filter((f) => f.endsWith(".tgz"));
+const isPlatformPackage = (f) =>
+  /-(linux|darwin|win32)-(x64|arm64)-/.test(f);
+const tarballs = all
+  .filter((f) => !isPlatformPackage(f) || f.includes(platform))
   .map((f) => join(packDir, f));
+if (!all.some((f) => f.includes(platform))) {
+  console.error(`no npm package for this platform (${platform}) in ${packDir}`);
+  process.exit(1);
+}
 console.log(`installing ${tarballs.length} tarball(s) into ${project}`);
 const install = spawnSync("npm", ["install", "--no-audit", "--no-fund", ...tarballs], {
   cwd: project,
