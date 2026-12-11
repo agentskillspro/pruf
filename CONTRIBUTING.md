@@ -45,8 +45,8 @@ If you change CLI output, review and accept the snapshots with
    the web UI: open the release on github.com, choose **Edit**, tick
    **Publish this Action to the GitHub Marketplace**, and on the first
    release pick the categories (primary: Continuous integration, secondary:
-   Code quality). The listing is "pruf Agent Skills check"
-   (github.com/marketplace/actions/pruf-agent-skills-check). Each release is
+   Code quality). The listing is "pruf skill check"
+   (github.com/marketplace/actions/pruf-skill-check). Each release is
    published this way.
 
    The first time, an organization owner with two-factor authentication must

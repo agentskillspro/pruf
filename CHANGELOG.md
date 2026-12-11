@@ -10,7 +10,7 @@ All notable changes to pruf are documented here. The format follows
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
 [![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
 and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, Releasing step 3),
-[![Marketplace](https://img.shields.io/badge/marketplace-pruf%20Agent%20Skills%20check-blue?logo=github)](https://github.com/marketplace/actions/pruf-agent-skills-check) -->
+[![Marketplace](https://img.shields.io/badge/marketplace-pruf%20skill%20check-blue?logo=github)](https://github.com/marketplace/actions/pruf-skill-check) -->
 
 ### Added
 - GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
@@ -67,7 +67,7 @@ and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, R
   metrics and too few successful runs give an "inconclusive" verdict.
 - The MCP server handles requests concurrently and supports cancellation.
 - The GitHub Action defaults to the pruf release it shipped with, and is named
-  "pruf Agent Skills check" so it can be listed on the GitHub Marketplace.
+  "pruf skill check" so it can be listed on the GitHub Marketplace.
 
 ### Fixed
 - `improve --apply` writes valid YAML (quoted scalars), re-checks the result
