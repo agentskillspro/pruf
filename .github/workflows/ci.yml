@@ -62,6 +62,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          # Same version as the site's pruf.env, so CI builds what ships.
+          version: v0.15.0
       # The playground build, including wasm-opt (which caught a stripped
       # target_features section once).
       - run: wasm-pack build crates/pruf-wasm --release --target web
