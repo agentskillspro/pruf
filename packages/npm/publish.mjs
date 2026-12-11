@@ -85,6 +85,11 @@ function unpack(archive, ext, dest) {
     } else {
       run("unzip", ["-q", archive, "-d", dest]);
     }
+  } else if (process.platform === "win32") {
+    // Windows' own bsdtar: Git Bash's GNU tar, first on PATH in CI, reads
+    // "D:\\..." as a remote host.
+    const tar = join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    run(tar, ["-xzf", archive, "-C", dest], { shell: false });
   } else {
     run("tar", ["-xzf", archive, "-C", dest]);
   }
