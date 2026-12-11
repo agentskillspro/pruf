@@ -9,129 +9,83 @@ All notable changes to pruf are documented here. The format follows
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
 [![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
-and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, Releasing step 3),
+and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, Releasing),
 [![Marketplace](https://img.shields.io/badge/marketplace-pruf%20skill%20check-blue?logo=github)](https://github.com/marketplace/actions/pruf-skill-check) -->
 
-### Added
-- GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
-  and writes a job summary table of every skill.
-- `pruf ci --summary <file>` appends a markdown summary (used for
-  `$GITHUB_STEP_SUMMARY`).
-- Container image `ghcr.io/agentskillspro/pruf` (static binary, non-root),
-  for CI systems without Node or Rust and for air-gapped machines.
-- `pruf search --like <skill>`: marketplace skills that compete with yours.
-- `pruf submit <github-repo>`: ask AgentSkillsPro to crawl a repo and list
-  the skills that pass pruf (needs an account).
-- W010: a skill's `name` doesn't match its directory (Agent Skills spec).
-- `ci --allow-empty`, `ci --skip-unavailable-harness`; Action input `allow-empty`.
-- `publish --dry-run` (file list and sizes, no network), `--replace`,
-  `--include-sensitive-files`; `install --force`, `update --force`.
-- `bench` negative prompts (`!prompt` in a prompts file) with false
-  positives reported separately.
-- Agents can drive pruf by default: `--json` on every command (including
-  `check`, `lint` and `ci`), JSON error objects (`{"error":{"message","kind"}}`),
-  a "For scripts and agents" section in `--help`, a pinned GitHub Actions job
-  in `ci --help`, and a `fix` on every lint finding.
-- Codex skills: `.agents/skills` (project and parent directories),
-  `~/.agents/skills` and `~/.codex/skills` are discovered alongside
-  `.claude/skills`.
-- MCP tool annotations: `skill_audit` and `skill_diagnose` are read-only, so
-  clients such as `codex exec` run them without an approval prompt.
-- doctor doesn't report the same skill installed for two agents as a conflict.
-- `pruf init` installs pruf's skill for Claude Code (`.claude/skills/pruf`)
-  and Codex (`.agents/skills/pruf`), per project or `--global`. The skill
-  (`skills/pruf/SKILL.md`, embedded in the binary) is written for agents and
-  pre-approves pruf's offline commands in Claude Code via `allowed-tools`.
-- Commands that take a skill path also accept an installed skill's name.
+## [0.1.0] - 2026-12-11
 
-### Changed
-- `why-not` scores how many of the prompt's key words the skill's name and
-  description use, and lists the missing ones. Adding words never lowers the
-  score, so fixing a description never means deleting what it covers (the old
-  cosine score rewarded trimming). pruf's custom `triggers` field no longer
-  counts. `skill_audit` over MCP is static only (use `skill_trace`).
-- `why-not` reports against pruf's match threshold instead of claiming when
-  Claude fires, and gives its own verdict for a skill that
-  fails pruf's checks or sets `disable-model-invocation: true`.
-- Lint messages say which rules are the Agent Skills spec and which are pruf
-  policy. E006 also rejects leading, trailing and doubled hyphens.
-- Frontmatter must start on line 1 with exact `---` delimiter lines; lint line
-  numbers are file lines.
-- `ci` fails when it finds no skills, can't read part of the tree, or the
-  requested `--harness` isn't available. Unknown `--format` values are rejected.
-- Runtime tests (`trace`, `ci --harness`, `bench`, `compare`, `improve`, MCP
-  `skill_trace`/`skill_compare`) install the real skill directory, run Claude
-  Code with `--strict-mcp-config`, and fail when the agent errors instead of
-  reporting "not triggered". A denied or failed Skill call doesn't count as a fire.
-- `compare` (CLI and MCP) share one engine; failed runs are excluded from the
-  metrics and too few successful runs give an "inconclusive" verdict.
-- The MCP server handles requests concurrently and supports cancellation.
-- The GitHub Action defaults to the pruf release it shipped with, and is named
-  "pruf skill check" so it can be listed on the GitHub Marketplace.
+First public release: find out why your Agent Skill doesn't fire, and fix
+it. Works offline; an account is optional.
 
-### Fixed
-- `improve --apply` writes valid YAML (quoted scalars), re-checks the result
-  and replaces the file atomically.
-- `update` updates each skill where it was installed, not in the current project.
-- `bench` no longer panics on long non-ASCII prompts and fails when nothing
-  was measured.
-- `ci --summary` includes runtime results.
+### Check your skills
+- `pruf` (or `pruf doctor`) checks every skill Claude Code or Codex would
+  load (`.claude/skills`, `.agents/skills`, their parent directories up to
+  the repo root, `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`),
+  flags skills that compete for the same prompts, and suggests what to run
+  next.
+- `pruf check` lints a SKILL.md against the Agent Skills spec (frontmatter on
+  line 1, `name` rules and directory match, description length and XML) plus
+  pruf's quality checks, with a quality score and a concrete `fix` for every
+  finding. 17 rules, E001-E007 and W001-W010.
+- `pruf why-not <skill> "<prompt>"` explains why a skill isn't picked for a
+  prompt: whether it fails a check or sets `disable-model-invocation`, which
+  of the prompt's key words its name and description are missing, and a
+  description that would match (adding words never lowers the score, so a
+  fix never means deleting what the skill covers). `--all` finds the
+  installed skill that claims the prompt instead.
 
-### Security
-- Presigned upload/download URLs no longer appear in error messages.
-- Cloud CI refuses symlinks that leave the project and only uploads skills.
-- GitHub annotation properties are escaped.
-- Bundle downloads and unpacking are size-, entry- and type-limited; installs
-  are staged with rollback and refuse to overwrite skills pruf didn't install.
-- Saved credentials are only sent to the endpoint they were created for;
+### Test against your real agent
+- `trace`, `bench`, `compare` and `improve` run the real skill directory in
+  Claude Code in a scratch project: only the Skill tool, no MCP servers
+  (`--strict-mcp-config`), project settings only. A denied or failed Skill
+  call doesn't count as a fire, and an agent error is an error, not "didn't
+  trigger". `bench` covers prompts, models, rival skills and negative
+  prompts; `compare` gives an "inconclusive" verdict when runs fail.
+
+### Gate in CI
+- `pruf ci` fails the build on broken or low-quality skills, on an empty or
+  partly unreadable scan, and when a requested `--harness` isn't installed.
+  `--format github` annotates the pull request; `--summary` writes a job
+  summary.
+- GitHub Action "pruf skill check" (`uses: agentskillspro/pruf@v0`), pinned to
+  the pruf release it shipped with.
+- Container image `ghcr.io/agentskillspro/pruf` for CI without Node or Rust,
+  and air-gapped machines.
+
+### Use it from your agent
+- Every command takes `--json`; errors with `--json` are one JSON object;
+  exit codes are 0 ok, 1 problems found, 2 error; nothing prompts.
+- `pruf init` installs pruf's skill for Claude Code and Codex, so they know
+  when and how to run pruf; in Claude Code it pre-approves pruf's offline
+  commands. Commands that take a skill also take its name.
+- `pruf mcp` serves `skill_audit`, `skill_diagnose`, `skill_trace` and
+  `skill_compare` over MCP; the first two are marked read-only so clients
+  such as Codex run them without asking. Concurrent requests, cancellation.
+- Tested by driving pruf with Codex and Claude Code on realistic tasks.
+
+### AgentSkillsPro (optional account)
+- No account: `search` (and `search --like <skill>` for marketplace skills
+  that compete with yours), `leaderboard`, `results`, and installing free
+  skills.
+- With `pruf login` (device code, or `PRUF_API_KEY`): `publish` lints first,
+  refuses files that look like secrets (`--dry-run` lists what goes up),
+  publishes new versions from `--skill-version` or the SKILL.md `version`,
+  and changes a listing's visibility, price, vertical or category;
+  `ci --cloud` reports exactly like a local run, with measured trigger rates
+  when the server runs agents; `submit` asks AgentSkillsPro to list a repo's
+  skills; `logout` revokes the key `login` created.
+- `install`/`update` verify checksums, limit bundle size and contents, update
+  each skill where it was installed, and won't overwrite a skill pruf didn't
+  install (or one you edited) without `--force`.
+- Saved credentials are only sent to the server they were created for, and
   plain HTTP is refused except to localhost.
-- `publish` refuses likely secret files and never changes an existing
-  listing's privacy, price or version implicitly.
-- aider and opencode no longer run with auto-approval flags.
 
-## [0.1.0]
-
-First public release.
-
-### Added
-- `pruf` with no arguments (or `pruf doctor`): health-checks every skill
-  Claude Code would load from `.claude/skills/` and `~/.claude/skills/`,
-  flags skills that compete for the same prompts, and suggests next steps.
-- Lint rules from the Agent Skills spec: E005 missing frontmatter or `name`,
-  E006 invalid `name`, E007 description over 1,024 chars or containing XML,
-  W007 description doesn't say when to use the skill, W008 body over 5k
-  tokens, W009 reserved word in `name`.
-- `why-not` verdicts, `--all` to find the installed skill that claims a
-  prompt, and accepting a skill directory as well as its `SKILL.md`.
-- `trace`, `bench`, `compare` and `improve` measure real skill invocation in
-  Claude Code (skill installed in a scratch project, only the Skill tool
-  enabled). `bench --compete-with` installs rival skills for real.
-- MCP server tools `skill_audit`, `skill_diagnose`, `skill_trace`,
-  `skill_compare`.
-- Static Linux binaries, `install.sh`, and `npx @agentskillspro/pruf`.
-- Optional AgentSkillsPro commands on the `/v1` API: `search`,
-  `leaderboard` and `results` need no account; `install`/`update` put skills
-  in `~/.claude/skills` (or `--project`) after verifying their sha256;
-  `login` uses a device code (or `--api-key` / `PRUF_API_KEY`); `publish`
-  lints first and uploads a bundle; `ci --cloud` uploads skill contents and
-  reports like a local run, including measured agent trigger rates when
-  the server runs agents. An interrupted `publish` of your own skill resumes.
-  `logout` revokes the key `login` created, but never a key you supplied.
-- Same lint results whichever line endings a SKILL.md uses.
-
-### Changed
-- The crate is published as `pruf` (`cargo install pruf`).
-- W002 (missing `author`) is opt-in; `author` isn't part of the spec.
-- `check --format json` prints one JSON array.
-- Output has no colour when piped or when `NO_COLOR` is set.
-
-### Fixed
-- `check .` now finds skills in `.claude/skills/` (hidden directories were
-  skipped).
-- `check` on a missing path is an error instead of "no skills found".
-- One unparsable `SKILL.md` no longer aborts a directory scan.
-- The MCP server no longer writes logs to stdout, replies to notifications,
-  or advertises tool names the Claude API rejects.
+### Install
+- `cargo install pruf`, `cargo binstall pruf`, `npx @agentskillspro/pruf`,
+  `brew install agentskillspro/tap/pruf`, `scoop install agentskillspro/pruf`,
+  `winget install AgentSkillsPro.pruf`, `pruf-bin` on the AUR, `install.sh`,
+  and static binaries for Linux (x86_64, arm64), macOS (Intel, Apple
+  Silicon) and Windows on the release page.
 
 [Unreleased]: https://github.com/agentskillspro/pruf/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/agentskillspro/pruf/releases/tag/v0.1.0

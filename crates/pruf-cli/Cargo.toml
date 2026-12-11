@@ -8,7 +8,7 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "Find out why your Claude Agent Skill doesn't fire: lint, diagnose and CI-gate SKILL.md files"
+description = "Find out why your Agent Skill doesn't fire (Claude Code, Codex): lint, diagnose and CI-gate SKILL.md files"
 readme = "../../README.md"
 keywords = ["claude", "skills", "lint", "mcp", "cli"]
 categories = ["command-line-utilities", "development-tools"]
@@ -16,6 +16,34 @@ categories = ["command-line-utilities", "development-tools"]
 [[bin]]
 name = "pruf"
 path = "src/main.rs"
+
+# `cargo binstall pruf` installs the release binary instead of compiling.
+# The Linux binaries are static, so the gnu targets use them too.
+[package.metadata.binstall]
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-linux-x86_64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-linux-x86_64.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-linux-arm64.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-linux-arm64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-darwin-x86_64.tar.gz"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-darwin-arm64.tar.gz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/pruf-windows-x86_64.zip"
+pkg-fmt = "zip"
 
 [dependencies]
 pruf-core.workspace = true

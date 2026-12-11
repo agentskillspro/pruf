@@ -1,11 +1,17 @@
 name: Release
 
-# Tag vX.Y.Z on main to publish: GitHub Release (binaries + sha256),
-# crates.io, and npm. Re-running is safe: already-published versions are skipped.
+# Tag vX.Y.Z on main to publish: GitHub Release (binaries, sha256, install.sh),
+# crates.io, npm, ghcr.io, Homebrew, Scoop, winget and AUR. Re-running is safe:
+# already-published versions are skipped.
+#
+# Run it by hand (workflow_dispatch) for a dry run: everything is built,
+# packed, smoke-tested and rendered (see the package-manifests artifact), and
+# nothing is published.
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,6 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # "true" only for a pushed tag; a manual run is a dry run.
+      publish: ${{ steps.version.outputs.publish }}
+      # A full release (not a pre-release like 0.2.0-rc.1).
+      stable: ${{ steps.version.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -26,15 +36,24 @@ jobs:
       - id: version
         name: Tag matches crate version
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="pruf") | .version')
-          if [ "$tag" != "$crate" ]; then
-            echo "::error::tag v$tag does not match pruf crate version $crate"; exit 1
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            if [ "$tag" != "$crate" ]; then
+              echo "::error::tag v$tag does not match pruf crate version $crate"; exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            tag="$crate"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dry run for $crate: nothing will be published"
           fi
           action=$(yq '.inputs.version.default' action.yml)
           if [ "$action" != "$tag" ]; then
             echo "::error::action.yml inputs.version.default is $action; set it to $tag so the action runs this release"; exit 1
           fi
+          case "$tag" in *-*) stable=false ;; *) stable=true ;; esac
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
           echo "version=$tag" >> "$GITHUB_OUTPUT"
       - run: cargo test --workspace --locked
       - run: cargo publish --workspace --dry-run --locked
@@ -91,9 +110,33 @@ jobs:
           path: dist/*
           retention-days: 3
 
+  packages:
+    name: Package manifests
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Render Homebrew, Scoop, winget and AUR manifests from the archives
+        run: python3 packaging/render.py artifacts "${{ needs.preflight.outputs.version }}" package-manifests
+      - name: Validate them
+        run: |
+          pip install --quiet jsonschema pyyaml
+          python3 packaging/validate.py package-manifests "${{ needs.preflight.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-manifests
+          path: package-manifests
+          include-hidden-files: true
+          retention-days: 14
+
   github-release:
     name: GitHub Release
-    needs: [preflight, build, npm-preflight]
+    needs: [preflight, build, npm-preflight, packages]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -115,6 +158,7 @@ jobs:
           files: |
             artifacts/*
             install.sh
+            LICENSE
           prerelease: ${{ contains(needs.preflight.outputs.version, '-') }}
 
   npm-preflight:
@@ -147,6 +191,7 @@ jobs:
   docker:
     name: Publish container image
     needs: [preflight, github-release]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -194,7 +239,7 @@ jobs:
   crates-io:
     name: Publish crates
     needs: [preflight, github-release]
-    if: "!contains(needs.preflight.outputs.version, '-')"
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -218,7 +263,7 @@ jobs:
   npm:
     name: Publish npm
     needs: [preflight, github-release]
-    if: "!contains(needs.preflight.outputs.version, '-')"
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -236,9 +281,147 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: node packages/npm/publish.mjs artifacts "$VERSION"
 
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-manifests
+          path: m
+      - name: Commit Formula/pruf.rb to agentskillspro/homebrew-tap
+        env:
+          TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::PACKAGE_REPOS_TOKEN isn't set, so the Homebrew tap wasn't updated (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          git clone "https://x-access-token:$TOKEN@github.com/agentskillspro/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp m/homebrew/Formula/pruf.rb tap/Formula/pruf.rb
+          cd tap
+          git config user.name "pruf release"
+          git config user.email "release@agentskillspro.com"
+          git add Formula/pruf.rb
+          git diff --cached --quiet && { echo "formula already at $VERSION"; exit 0; }
+          git commit -m "pruf $VERSION"
+          git push origin HEAD
+
+  scoop:
+    name: Update the Scoop bucket
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-manifests
+          path: m
+      - name: Commit bucket/pruf.json to agentskillspro/scoop-bucket
+        env:
+          TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::PACKAGE_REPOS_TOKEN isn't set, so the Scoop bucket wasn't updated (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          git clone "https://x-access-token:$TOKEN@github.com/agentskillspro/scoop-bucket.git" bucket
+          mkdir -p bucket/bucket
+          cp m/scoop/bucket/pruf.json bucket/bucket/pruf.json
+          cd bucket
+          git config user.name "pruf release"
+          git config user.email "release@agentskillspro.com"
+          git add bucket/pruf.json
+          git diff --cached --quiet && { echo "manifest already at $VERSION"; exit 0; }
+          git commit -m "pruf $VERSION"
+          git push origin HEAD
+
+  winget:
+    name: Submit to winget
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-manifests
+          path: m
+      # A pull request to microsoft/winget-pkgs from the token owner's fork,
+      # with the manifests rendered and validated above. Works for the first
+      # version and every update; winget's bots and moderators review it.
+      - name: Open a pull request to microsoft/winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::WINGET_TOKEN isn't set, so nothing was submitted to winget (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          user=$(gh api user --jq .login)
+          gh repo fork microsoft/winget-pkgs --clone=false >/dev/null 2>&1 || true
+          gh repo sync "$user/winget-pkgs" --source microsoft/winget-pkgs --branch master
+          dir="manifests/a/AgentSkillsPro/pruf/$VERSION"
+          branch="pruf-$VERSION"
+          git clone --depth 1 --filter=blob:none --sparse "https://x-access-token:$GH_TOKEN@github.com/$user/winget-pkgs.git" wpkgs
+          cd wpkgs
+          git sparse-checkout set manifests/a/AgentSkillsPro
+          git checkout -b "$branch"
+          mkdir -p "$dir"
+          cp ../m/winget/"$dir"/* "$dir"/
+          git config user.name "pruf release"
+          git config user.email "release@agentskillspro.com"
+          git add "$dir"
+          git commit -m "New version: AgentSkillsPro.pruf version $VERSION"
+          git push -f origin "$branch"
+          gh pr create --repo microsoft/winget-pkgs --head "$user:$branch" --base master \
+            --title "New version: AgentSkillsPro.pruf version $VERSION" \
+            --body "pruf $VERSION: https://github.com/agentskillspro/pruf/releases/tag/v$VERSION. Manifests generated and schema-validated by pruf's release workflow." \
+            || echo "::notice::a pull request for $branch may already be open"
+
+  aur:
+    name: Publish pruf-bin to the AUR
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-manifests
+          path: m
+      - name: Push PKGBUILD and .SRCINFO to aur.archlinux.org/pruf-bin
+        env:
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$AUR_KEY" ]; then
+            echo "::warning::AUR_SSH_PRIVATE_KEY isn't set, so pruf-bin wasn't published to the AUR (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/pruf-bin.git aur
+          cp m/aur/PKGBUILD m/aur/.SRCINFO aur/
+          cd aur
+          git config user.name "pruf release"
+          git config user.email "release@agentskillspro.com"
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet && { echo "pruf-bin already at $VERSION"; exit 0; }
+          git commit -m "pruf $VERSION"
+          git push origin HEAD:master
+
   smoke:
     name: Smoke test published packages
-    needs: [preflight, crates-io, npm]
+    needs: [preflight, crates-io, npm, homebrew]
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -262,13 +445,28 @@ jobs:
           curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v${{ needs.preflight.outputs.version }}/install.sh" \
             | PRUF_VERSION="${{ needs.preflight.outputs.version }}" PRUF_INSTALL_DIR="$HOME/bin" sh
           "$HOME/bin/pruf" --version
+      - uses: cargo-bins/cargo-binstall@main
+      - name: cargo binstall (the release binary, not a compile)
+        shell: bash
+        run: |
+          cargo binstall --no-confirm --disable-strategies compile --root "$RUNNER_TEMP/binstall" "pruf@${{ needs.preflight.outputs.version }}"
+          "$RUNNER_TEMP/binstall/bin/pruf" --version | grep -q "${{ needs.preflight.outputs.version }}"
+      - name: Homebrew
+        if: runner.os == 'macOS'
+        run: |
+          if ! curl -fsSL https://raw.githubusercontent.com/agentskillspro/homebrew-tap/HEAD/Formula/pruf.rb | grep -q 'version "${{ needs.preflight.outputs.version }}"'; then
+            echo "::warning::the tap doesn't have ${{ needs.preflight.outputs.version }} (PACKAGE_REPOS_TOKEN unset?); skipping"
+            exit 0
+          fi
+          brew install agentskillspro/tap/pruf
+          pruf --version | grep -q "${{ needs.preflight.outputs.version }}"
 
   promote:
     name: Move the major-version tag
     # Only once the release is installable: `uses: agentskillspro/pruf@v0`
     # runs the npm package this tag's action.yml defaults to.
     needs: [preflight, smoke, docker]
-    if: "!contains(needs.preflight.outputs.version, '-')"
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
