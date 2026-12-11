@@ -26,14 +26,21 @@ It ends with the next command to run.
 ## Install
 
 ```sh
-npx @agentskillspro/pruf                 # run without installing
-cargo install pruf                        # from crates.io
+npx @agentskillspro/pruf                    # run without installing (Node 18+)
+brew install agentskillspro/tap/pruf        # macOS, Linux
+scoop install agentskillspro/pruf           # Windows, after: scoop bucket add agentskillspro https://github.com/agentskillspro/scoop-bucket
+winget install AgentSkillsPro.pruf          # Windows
+cargo binstall pruf                         # prebuilt binary via cargo-binstall
+cargo install pruf                          # build from crates.io
+yay -S pruf-bin                             # Arch Linux (AUR)
 curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/install.sh | sh
 docker run --rm -v "$PWD:/work" ghcr.io/agentskillspro/pruf
 ```
 
-Prebuilt binaries for Linux (static), macOS and Windows are on the
-[releases page](https://github.com/agentskillspro/pruf/releases).
+Prebuilt binaries for Linux (static, x86_64 and arm64), macOS (Intel and
+Apple Silicon) and Windows are on the
+[releases page](https://github.com/agentskillspro/pruf/releases), each with a
+sha256.
 
 ## What do you need?
 
