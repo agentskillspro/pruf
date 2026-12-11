@@ -8,7 +8,9 @@ All notable changes to pruf are documented here. The format follows
 
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
-[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf) -->
+[![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)
+and, once the release is published on the GitHub Marketplace (CONTRIBUTING.md, Releasing step 3),
+[![Marketplace](https://img.shields.io/badge/marketplace-pruf%20skill%20check-blue?logo=github)](https://github.com/marketplace/actions/pruf-skill-check) -->
 
 ### Added
 - GitHub Action: `uses: agentskillspro/pruf@v0` annotates the pull request
@@ -26,10 +28,30 @@ All notable changes to pruf are documented here. The format follows
   `--include-sensitive-files`; `install --force`, `update --force`.
 - `bench` negative prompts (`!prompt` in a prompts file) with false
   positives reported separately.
+- Agents can drive pruf by default: `--json` on every command (including
+  `check`, `lint` and `ci`), JSON error objects (`{"error":{"message","kind"}}`),
+  a "For scripts and agents" section in `--help`, a pinned GitHub Actions job
+  in `ci --help`, and a `fix` on every lint finding.
+- Codex skills: `.agents/skills` (project and parent directories),
+  `~/.agents/skills` and `~/.codex/skills` are discovered alongside
+  `.claude/skills`.
+- MCP tool annotations: `skill_audit` and `skill_diagnose` are read-only, so
+  clients such as `codex exec` run them without an approval prompt.
+- doctor doesn't report the same skill installed for two agents as a conflict.
+- `pruf init` installs pruf's skill for Claude Code (`.claude/skills/pruf`)
+  and Codex (`.agents/skills/pruf`), per project or `--global`. The skill
+  (`skills/pruf/SKILL.md`, embedded in the binary) is written for agents and
+  pre-approves pruf's offline commands in Claude Code via `allowed-tools`.
+- Commands that take a skill path also accept an installed skill's name.
 
 ### Changed
-- `why-not` reports a lexical overlap against pruf's match threshold instead
-  of claiming when Claude fires, and gives its own verdict for a skill that
+- `why-not` scores how many of the prompt's key words the skill's name and
+  description use, and lists the missing ones. Adding words never lowers the
+  score, so fixing a description never means deleting what it covers (the old
+  cosine score rewarded trimming). pruf's custom `triggers` field no longer
+  counts. `skill_audit` over MCP is static only (use `skill_trace`).
+- `why-not` reports against pruf's match threshold instead of claiming when
+  Claude fires, and gives its own verdict for a skill that
   fails pruf's checks or sets `disable-model-invocation: true`.
 - Lint messages say which rules are the Agent Skills spec and which are pruf
   policy. E006 also rejects leading, trailing and doubled hyphens.
@@ -44,7 +66,8 @@ All notable changes to pruf are documented here. The format follows
 - `compare` (CLI and MCP) share one engine; failed runs are excluded from the
   metrics and too few successful runs give an "inconclusive" verdict.
 - The MCP server handles requests concurrently and supports cancellation.
-- The GitHub Action defaults to the pruf release it shipped with.
+- The GitHub Action defaults to the pruf release it shipped with, and is named
+  "pruf skill check" so it can be listed on the GitHub Marketplace.
 
 ### Fixed
 - `improve --apply` writes valid YAML (quoted scalars), re-checks the result

@@ -147,9 +147,17 @@ pub struct DiagnoseResult {
     /// Human-readable explanation
     pub explanation: String,
 
-    /// Lexical overlap between the description (plus triggers) and the
-    /// prompt (0.0 - 1.0). A heuristic, not a measurement of the agent.
+    /// Share of the prompt's key words that the skill's name and description
+    /// use (0.0 - 1.0). A heuristic, not a measurement of the agent.
     pub semantic_overlap_score: f64,
+
+    /// Prompt words the name and description already use.
+    #[serde(default)]
+    pub matched_terms: Vec<String>,
+
+    /// Prompt words the name and description don't use: what to add.
+    #[serde(default)]
+    pub missing_terms: Vec<String>,
 
     /// Skills that competed for the trigger
     pub competing_skills: Vec<String>,

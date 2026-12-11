@@ -2,8 +2,7 @@
 //!
 //! Diagnoses why a skill didn't fire for a given prompt by checking:
 //! - Whether the skill passes lint and allows model invocation
-//! - Lexical overlap between skill description and prompt
-//! - Presence of triggers
+//! - How many of the prompt's key words the skill's name and description use
 //! - Token budget
 //! - Other installed skills that also match the prompt (when --all is set)
 
@@ -112,10 +111,18 @@ fn print_diagnosis(
     } else {
         "\x1b[31m"
     };
+    let total = result.matched_terms.len() + result.missing_terms.len();
     println!(
-        "  Overlap: {overlap_color}{score:.2}\x1b[0m (lexical; pruf's match threshold {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
+        "  Overlap: {overlap_color}{score:.2}\x1b[0m ({} of {total} key words; pruf's match threshold {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
+        result.matched_terms.len(),
         failure_mode_name(result.failure_mode)
     );
+    if !result.missing_terms.is_empty() {
+        println!(
+            "  Missing: \x1b[33m{}\x1b[0m",
+            result.missing_terms.join(", ")
+        );
+    }
 
     println!("\n\x1b[1mWhy\x1b[0m\n  {}", result.explanation);
 

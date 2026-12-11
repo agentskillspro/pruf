@@ -1,5 +1,7 @@
+# Listed on the GitHub Marketplace as "pruf skill check" (the name must be
+# unique there and can't be a GitHub user's name, and "pruf" is one).
 name: pruf skill check
-description: Stop broken Claude Agent Skills reaching main. Annotates the PR and writes a summary of every SKILL.md.
+description: Stop broken Agent Skills (Claude Code, Codex) reaching main. Annotates the PR and summarises every SKILL.md.
 author: AgentSkillsPro
 branding:
   icon: check-circle

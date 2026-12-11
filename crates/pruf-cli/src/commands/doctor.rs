@@ -1,6 +1,7 @@
 //! `pruf` / `pruf doctor`: a health check of every skill an agent would see.
 //!
-//! Offline and zero-config: finds project skills and ~/.claude/skills, lints
+//! Offline and zero-config: finds the project's skills and your personal ones
+//! (Claude Code and Codex locations; see `discover::installed`), lints
 //! them, flags skills that compete for the same prompts, and suggests the next
 //! command to run.
 
@@ -37,6 +38,8 @@ struct Row {
     #[serde(rename = "display_path")]
     path: String,
     source: &'static str,
+    /// The agent that loads it from there (`claude-code`, `codex`), if any.
+    agent: Option<&'static str>,
     status: Status,
     #[serde(flatten)]
     report: FileReport,
@@ -106,6 +109,7 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
                     Source::Project => "project",
                     Source::User => "personal",
                 },
+                agent: discover::agent_for(&f.path),
                 status,
                 report,
             }
@@ -125,6 +129,13 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
     let refs: Vec<&Skill> = parsed.iter().map(|(_, s)| s).collect();
     let conflicts: Vec<ConflictRow> = find_conflicts(&refs, CONFLICT_THRESHOLD)
         .into_iter()
+        // Skills only compete if the same agent loads both: a skill installed
+        // for Claude Code (.claude/skills) and for Codex (.agents/skills), as
+        // `pruf init` does, isn't a conflict.
+        .filter(|c| {
+            let (a, b) = (rows[parsed[c.a].0].agent, rows[parsed[c.b].0].agent);
+            a.is_none() || b.is_none() || a == b
+        })
         .map(|c| ConflictRow {
             a: rows[parsed[c.a].0].path.clone(),
             b: rows[parsed[c.b].0].path.clone(),
@@ -254,7 +265,8 @@ fn print_report(report: &Report) {
             );
         }
         println!(
-            "  {DIM}The agent may load the wrong one. Make each description name a distinct task.{RESET}"
+            "  {DIM}The agent may load the wrong one. Say when to use each one instead of the other,\n  \
+             but keep the words users type for both (check each with why-not --all).{RESET}"
         );
     }
 
@@ -323,6 +335,7 @@ fn print_nothing_found(base: &Path, default_scan: bool, home: Option<&Path>) {
         println!("    {DIM}{}{RESET}", p.display());
     }
     println!("\n  A skill is a folder with a SKILL.md file:");
-    println!("    {CYAN}.claude/skills/my-skill/SKILL.md{RESET}");
+    println!("    {CYAN}.claude/skills/my-skill/SKILL.md{RESET}   {DIM}(Claude Code){RESET}");
+    println!("    {CYAN}.agents/skills/my-skill/SKILL.md{RESET}   {DIM}(Codex){RESET}");
     println!("\n  Docs: {DOCS}getting-started/\n");
 }

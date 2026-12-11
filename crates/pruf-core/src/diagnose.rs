@@ -4,14 +4,15 @@
 //! the AgentSkillsPro API so every surface gives the same verdict.
 
 use crate::lint::{LintConfig, lint_skill};
-use crate::scoring::{semantic_overlap, skill_overlap};
+use crate::scoring::{Coverage, prompt_coverage, semantic_overlap, skill_overlap, skill_text};
 use crate::types::{DiagnoseResult, FailureMode, Skill};
 
-/// Lexical overlap at or above which pruf considers the description a match
-/// for the prompt. A heuristic threshold, not a measured agent behaviour.
+/// Share of the prompt's key words a skill's name and description must use for
+/// pruf to call it a match (more than half). A heuristic threshold, not a
+/// measured agent behaviour.
 pub const OVERLAP_THRESHOLD: f64 = 0.60;
 
-/// Overlap below which the description clearly doesn't match the prompt.
+/// Coverage below which the skill clearly doesn't match the prompt.
 pub const LOW_OVERLAP_THRESHOLD: f64 = 0.30;
 
 /// Token budget above which agents may deprioritize or skip a skill.
@@ -32,26 +33,26 @@ pub struct Competitor<'a> {
 ///
 /// Deterministic blockers come first: a skill that fails lint, or one with
 /// `disable-model-invocation: true`, is reported as such whatever the
-/// overlap. Otherwise the verdict comes from lexical overlap between the
-/// description and the prompt. `others` are the other installed skills; any
-/// whose description overlaps the prompt at or above [`OVERLAP_THRESHOLD`]
-/// are reported as competitors.
+/// overlap. Otherwise the verdict comes from how many of the prompt's key
+/// words the skill's name and description use ([`prompt_coverage`]). `others`
+/// are the other installed skills; any that cover the prompt at or above
+/// [`OVERLAP_THRESHOLD`] are reported as competitors.
 pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> DiagnoseResult {
     let description = skill.description.as_deref().unwrap_or("");
-    let overlap = skill_overlap(description, prompt, &skill.metadata.triggers);
+    let coverage = prompt_coverage(&skill_text(skill), prompt);
+    let overlap = coverage.score;
 
     let competing_skills: Vec<String> = others
         .iter()
         .filter_map(|c| {
-            let desc = c.skill.description.as_deref().unwrap_or("");
-            let score = skill_overlap(desc, prompt, &c.skill.metadata.triggers);
+            let score = skill_overlap(c.skill, prompt);
             (score >= OVERLAP_THRESHOLD).then(|| format!("{} (overlap: {score:.2})", c.label))
         })
         .collect();
 
     let (failure_mode, explanation) = match blocker(skill) {
         Some(found) => found,
-        None => classify(skill, overlap, &competing_skills),
+        None => classify(skill, &coverage, &competing_skills),
     };
     let suggested_rewrite = match failure_mode {
         FailureMode::InvalidSkill | FailureMode::ModelInvocationDisabled => None,
@@ -62,6 +63,8 @@ pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> Diagno
         failure_mode,
         explanation,
         semantic_overlap_score: overlap,
+        matched_terms: coverage.matched,
+        missing_terms: coverage.missing,
         competing_skills,
         suggested_rewrite,
     }
@@ -106,25 +109,21 @@ fn blocker(skill: &Skill) -> Option<(FailureMode, String)> {
     None
 }
 
-fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode, String) {
-    if overlap < LOW_OVERLAP_THRESHOLD {
+fn classify(skill: &Skill, coverage: &Coverage, competitors: &[String]) -> (FailureMode, String) {
+    let overlap = coverage.score;
+    if coverage.matched.is_empty() && coverage.missing.is_empty() {
         return (
             FailureMode::DescriptionMismatch,
-            format!(
-                "Lexical overlap between the description and the prompt is very low ({overlap:.2}). \
-                 The description doesn't use the words this prompt uses."
-            ),
+            "The prompt has no distinctive words (only filler like \"can you\" or \"please\"), \
+             so there's nothing to match. Try the words a user would really type."
+                .to_string(),
         );
     }
 
-    if skill.metadata.triggers.is_empty() && overlap < OVERLAP_THRESHOLD {
+    if overlap < OVERLAP_THRESHOLD {
         return (
             FailureMode::DescriptionMismatch,
-            format!(
-                "The description is all that's matched against the prompt, and its lexical \
-                 overlap ({overlap:.2}) is below pruf's match threshold ({OVERLAP_THRESHOLD:.2}). \
-                 Rewrite it in the words users actually type."
-            ),
+            mismatch_explanation(coverage),
         );
     }
 
@@ -151,30 +150,43 @@ fn classify(skill: &Skill, overlap: f64, competitors: &[String]) -> (FailureMode
         );
     }
 
-    if overlap < OVERLAP_THRESHOLD {
-        return (
-            FailureMode::DescriptionMismatch,
-            format!(
-                "Lexical overlap ({overlap:.2}) is below pruf's match threshold ({OVERLAP_THRESHOLD:.2}). \
-                 Rewrite the description in the words users actually type."
-            ),
-        );
-    }
-
     (
         FailureMode::AgentChoseNotTo,
         format!(
-            "The description matches the prompt (lexical overlap {overlap:.2}, pruf's match \
-             threshold {OVERLAP_THRESHOLD:.2}) and pruf found no static reason it wouldn't load. \
-             This is a heuristic: if it still didn't fire, the agent chose not to use it. Run it \
-             against your agent to see what really happens."
+            "The name and description use {} ({overlap:.2}; pruf's \
+             match threshold {OVERLAP_THRESHOLD:.2}) and pruf found no static reason it wouldn't \
+             load. This is a word-level heuristic: if it still didn't fire, the agent chose not \
+             to use it. Run it against your agent (pruf trace) to see what really happens.",
+            count_of(coverage)
         ),
     )
 }
 
+/// "2 of the prompt's 3 key words", for explanations.
+fn count_of(c: &Coverage) -> String {
+    let total = c.matched.len() + c.missing.len();
+    let noun = if total == 1 { "key word" } else { "key words" };
+    format!("{} of the prompt's {total} {noun}", c.matched.len())
+}
+
+/// Why the description doesn't cover the prompt, and what to add.
+fn mismatch_explanation(c: &Coverage) -> String {
+    let missing = c.missing.join(", ");
+    let have = if c.matched.is_empty() {
+        "none of the prompt's key words".to_string()
+    } else {
+        format!("{} ({})", count_of(c), c.matched.join(", "))
+    };
+    format!(
+        "The name and description use {have}; missing: {missing}. If this skill should handle \
+         the prompt, add those words to what the description already says (for example in a \
+         \"Use when ...\" clause). Don't remove what it covers: that doesn't raise the score."
+    )
+}
+
 /// Suggest a description that would also cover `prompt`, assuming the skill
-/// is meant to handle it. Returns the description unchanged if it already
-/// mentions every key term in the prompt.
+/// is meant to handle it: the current description, unchanged, plus the
+/// prompt. Returns the description as is if it already uses every key word.
 pub fn suggested_description(description: &str, prompt: &str) -> String {
     let prompt = prompt.trim().trim_end_matches(['.', '!', '?']);
     let description = description.trim();
@@ -183,13 +195,7 @@ pub fn suggested_description(description: &str, prompt: &str) -> String {
         return format!("Use for requests like \"{prompt}\".");
     }
 
-    let desc_lower = description.to_lowercase();
-    let missing_terms = prompt
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() > 2)
-        .any(|w| !desc_lower.contains(&w.to_lowercase()));
-
-    if !missing_terms {
+    if prompt_coverage(description, prompt).missing.is_empty() {
         return description.to_string();
     }
 
@@ -228,12 +234,7 @@ pub fn find_conflicts(skills: &[&Skill], threshold: f64) -> Vec<Conflict> {
 
 /// The text an agent sees when deciding whether to load a skill.
 fn trigger_text(skill: &Skill) -> String {
-    let mut text = skill.description.clone().unwrap_or_default();
-    for t in &skill.metadata.triggers {
-        text.push(' ');
-        text.push_str(t);
-    }
-    text
+    skill.description.clone().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -246,6 +247,73 @@ mod tests {
             "---\nname: {name}\ndescription: {description}\n---\n\n# {name}\n\nBody.\n"
         ))
         .unwrap()
+    }
+
+    /// The why-not loop an agent runs (diagnose, edit, re-run) must never reward
+    /// deleting what a description covers. A Codex run against the old cosine
+    /// score stripped "bugs, security issues and style problems" to raise it.
+    #[test]
+    fn trimming_a_description_never_raises_the_score() {
+        let prompt = "can you check my changes before I merge?";
+        let full = skill(
+            "code-review",
+            "Review pull requests for bugs, security issues and style problems, with \
+             line-by-line feedback. Use when the user asks to review a PR, a diff or changed files.",
+        );
+        let trimmed = skill("code-review", "Review changes.");
+        let full_score = why_not(&full, prompt, &[]).semantic_overlap_score;
+        let trimmed_score = why_not(&trimmed, prompt, &[]).semantic_overlap_score;
+        assert!(
+            trimmed_score <= full_score,
+            "{trimmed_score} > {full_score}"
+        );
+    }
+
+    #[test]
+    fn mismatch_names_the_missing_words() {
+        let r = why_not(
+            &skill("code-review", "Review a diff or changed files."),
+            "can you check my changes before I merge?",
+            &[],
+        );
+        assert_eq!(r.failure_mode, FailureMode::DescriptionMismatch);
+        assert_eq!(r.missing_terms, vec!["check", "merge"]);
+        assert_eq!(r.matched_terms, vec!["changes"]);
+        assert!(
+            r.explanation.contains("missing: check, merge"),
+            "{}",
+            r.explanation
+        );
+    }
+
+    #[test]
+    fn suggested_rewrite_keeps_the_description_and_clears_the_threshold() {
+        let description = "Review pull requests for bugs. Use when the user asks to review a PR.";
+        let prompt = "can you check my changes before I merge?";
+        let r = why_not(&skill("code-review", description), prompt, &[]);
+        let rewrite = r.suggested_rewrite.expect("a rewrite");
+        assert!(
+            rewrite.starts_with(description.trim_end_matches('.')),
+            "{rewrite}"
+        );
+        let after = why_not(&skill("code-review", &rewrite), prompt, &[]);
+        assert!(after.semantic_overlap_score >= OVERLAP_THRESHOLD);
+        assert_eq!(after.failure_mode, FailureMode::AgentChoseNotTo);
+    }
+
+    #[test]
+    fn filler_only_prompt_is_explained() {
+        let r = why_not(
+            &skill("code-review", "Review code."),
+            "can you help me please",
+            &[],
+        );
+        assert_eq!(r.failure_mode, FailureMode::DescriptionMismatch);
+        assert!(
+            r.explanation.contains("no distinctive words"),
+            "{}",
+            r.explanation
+        );
     }
 
     #[test]

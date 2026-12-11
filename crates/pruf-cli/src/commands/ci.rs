@@ -4,6 +4,7 @@ use anstream::{print, println};
 use anyhow::{Context, Result};
 use pruf_core::LintConfig;
 use pruf_harness::{HarnessConfig, HarnessType};
+use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,56 @@ pub enum Format {
     Text,
     /// GitHub Actions workflow commands (annotations on the PR)
     Github,
+    /// One JSON object: {passed, threshold, skills: [...], summary, problems, notes}
+    Json,
+}
+
+/// One skill in `ci --format json`.
+#[derive(Debug, Serialize)]
+struct JsonSkill {
+    #[serde(flatten)]
+    report: check::FileReport,
+    /// Passed the gate: valid, at or above the threshold, and (with a
+    /// harness) fired.
+    passed: bool,
+    /// Outcome of the runtime check, when one was asked for.
+    runtime: Option<String>,
+}
+
+/// `ci --format json` (local run).
+#[derive(Debug, Serialize)]
+struct JsonReport {
+    passed: bool,
+    threshold: u8,
+    path: String,
+    skills: Vec<JsonSkill>,
+    summary: JsonSummary,
+    /// What discovery couldn't scan (a partial scan fails the gate).
+    problems: Vec<String>,
+    /// Anything else that affected the verdict (no skills found, harness missing).
+    notes: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct JsonSummary {
+    total: usize,
+    passed: usize,
+    failed: usize,
+    average_quality: Option<u32>,
+}
+
+impl JsonSummary {
+    fn of(passed: impl Iterator<Item = bool>, qualities: impl Iterator<Item = u32>) -> Self {
+        let passed: Vec<bool> = passed.collect();
+        let q: Vec<u32> = qualities.collect();
+        let ok = passed.iter().filter(|p| **p).count();
+        Self {
+            total: passed.len(),
+            passed: ok,
+            failed: passed.len() - ok,
+            average_quality: (!q.is_empty()).then(|| q.iter().sum::<u32>() / q.len() as u32),
+        }
+    }
 }
 
 pub struct Options {
@@ -36,23 +87,36 @@ pub struct Options {
 /// Returns whether every skill passed.
 pub async fn run(o: Options) -> Result<bool> {
     let github_fmt = o.format == Format::Github;
+    let text = o.format == Format::Text;
     if o.cloud {
         return run_cloud(&o).await;
     }
 
-    if !github_fmt {
+    if text {
         println!("Running CI audit on: {}", o.path.display());
         println!("Quality threshold: {}", o.threshold);
     }
 
     let scan = discover::scan(&o.path)?;
-    let mut all_passed = report_scan_problems(&scan, github_fmt);
-    let skills = scan.files;
+    let mut notes = Vec::new();
+    let mut all_passed = report_scan_problems(&scan, o.format);
+    let skills = scan.files.clone();
 
     if skills.is_empty() {
-        let passed = report_empty(&o, github_fmt) && all_passed;
+        let passed = report_empty(&o, &mut notes) && all_passed;
         if let Some(file) = &o.summary {
             write_summary(file, &[], o.threshold, &scan.problems)?;
+        }
+        if o.format == Format::Json {
+            print_json(&JsonReport {
+                passed,
+                threshold: o.threshold,
+                path: discover::slash(&o.path),
+                skills: vec![],
+                summary: JsonSummary::of(std::iter::empty(), std::iter::empty()),
+                problems: scan.problems.clone(),
+                notes,
+            })?;
         }
         return Ok(passed);
     }
@@ -61,6 +125,7 @@ pub async fn run(o: Options) -> Result<bool> {
     let mut total_score = 0u32;
     let mut parsed = Vec::new();
     let mut rows = Vec::new();
+    let mut reports = Vec::new();
 
     // Lint phase
     for skill_path in &skills {
@@ -73,67 +138,73 @@ pub async fn run(o: Options) -> Result<bool> {
         all_passed &= passed;
         rows.push(SummaryRow::from_report(&report, &file, passed));
 
-        let Some(result) = &report.lint else {
-            let err = report.parse_error.as_deref().unwrap_or("unknown error");
-            if github_fmt {
-                annotate("error", Some(&file), "pruf parse error", err);
-            } else {
-                println!("\x1b[31mFAIL\x1b[0m {name} (parse error)");
-                println!("  \x1b[31mERROR\x1b[0m: {err}");
+        match &report.lint {
+            None => {
+                let err = report.parse_error.as_deref().unwrap_or("unknown error");
+                if github_fmt {
+                    annotate("error", Some(&file), "pruf parse error", err);
+                } else if text {
+                    println!("\x1b[31mFAIL\x1b[0m {name} (parse error)");
+                    println!("  \x1b[31mERROR\x1b[0m: {err}");
+                }
             }
-            continue;
-        };
-
-        if github_fmt {
-            if !passed {
-                annotate(
-                    "error",
-                    Some(&file),
-                    "pruf",
-                    &format!(
-                        "FAIL {name} (quality {} < {}, tokens {})",
-                        result.quality_score, o.threshold, result.token_count
-                    ),
+            Some(result) if github_fmt => {
+                if !passed {
+                    annotate(
+                        "error",
+                        Some(&file),
+                        "pruf",
+                        &format!(
+                            "FAIL {name} (quality {} < {}, tokens {})",
+                            result.quality_score, o.threshold, result.token_count
+                        ),
+                    );
+                }
+                for error in &result.errors {
+                    annotate(
+                        "error",
+                        Some(&file),
+                        &format!("pruf {}", error.code),
+                        &with_fix(&error.message, error.fix.as_deref()),
+                    );
+                }
+                for warning in &result.warnings {
+                    annotate(
+                        "warning",
+                        Some(&file),
+                        &format!("pruf {}", warning.code),
+                        &with_fix(&warning.message, warning.fix.as_deref()),
+                    );
+                }
+            }
+            Some(result) if text => {
+                let status = if passed {
+                    "\x1b[32mPASS\x1b[0m"
+                } else {
+                    "\x1b[31mFAIL\x1b[0m"
+                };
+                println!(
+                    "{} {} (score: {}, tokens: {})",
+                    status, name, result.quality_score, result.token_count
                 );
+                for error in &result.errors {
+                    println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
+                    check::print_fix(error.fix.as_deref());
+                }
             }
-            for error in &result.errors {
-                annotate(
-                    "error",
-                    Some(&file),
-                    &format!("pruf {}", error.code),
-                    &error.message,
-                );
-            }
-            for warning in &result.warnings {
-                annotate(
-                    "warning",
-                    Some(&file),
-                    &format!("pruf {}", warning.code),
-                    &warning.message,
-                );
-            }
-        } else {
-            let status = if passed {
-                "\x1b[32mPASS\x1b[0m"
-            } else {
-                "\x1b[31mFAIL\x1b[0m"
-            };
-            println!(
-                "{} {} (score: {}, tokens: {})",
-                status, name, result.quality_score, result.token_count
-            );
-            for error in &result.errors {
-                println!("  \x1b[31mERROR\x1b[0m [{}]: {}", error.code, error.message);
-            }
+            Some(_) => {}
         }
-        if let Ok(skill) = pruf_core::load_skill(skill_path) {
+        if report.lint.is_some()
+            && let Ok(skill) = pruf_core::load_skill(skill_path)
+        {
             parsed.push((rows.len() - 1, skill_path.clone(), skill));
         }
+        reports.push(report);
     }
 
     // Smoke test phase (if harness specified)
     if let Some(ref harness_name) = o.harness {
-        if !github_fmt {
+        if text {
             println!();
             println!("Running smoke tests with harness: {}", harness_name);
         }
@@ -166,6 +237,8 @@ pub async fn run(o: Options) -> Result<bool> {
             };
             if github_fmt {
                 annotate(level, None, "pruf smoke test", &msg);
+            } else if !text {
+                notes.push(msg);
             } else if level == "error" {
                 println!("  \x1b[31mERROR\x1b[0m: {msg}");
             } else {
@@ -186,7 +259,7 @@ pub async fn run(o: Options) -> Result<bool> {
                     .cloned()
                     .unwrap_or_else(|| format!("Use the {} skill", skill.name));
 
-                if !github_fmt {
+                if text {
                     print!("  Smoke test: {}...", skill.name);
                 }
 
@@ -194,7 +267,7 @@ pub async fn run(o: Options) -> Result<bool> {
                 match harness.execute_skill(skill, &prompt).await {
                     Ok(result) if result.triggered => {
                         row.runtime = Some("fired".into());
-                        if !github_fmt {
+                        if text {
                             println!(
                                 " \x1b[32mOK\x1b[0m ({:.1}s, {} tokens)",
                                 result.latency_ms as f64 / 1000.0,
@@ -213,7 +286,7 @@ pub async fn run(o: Options) -> Result<bool> {
                                 "pruf smoke test",
                                 "Skill did not trigger",
                             );
-                        } else {
+                        } else if text {
                             println!(
                                 " \x1b[31mFAIL\x1b[0m (not triggered, {:.1}s)",
                                 result.latency_ms as f64 / 1000.0
@@ -226,7 +299,7 @@ pub async fn run(o: Options) -> Result<bool> {
                         row.runtime = Some(format!("error: {e}"));
                         if github_fmt {
                             annotate("error", Some(&file), "pruf smoke test", &e.to_string());
-                        } else {
+                        } else if text {
                             println!(" \x1b[31mERROR\x1b[0m: {}", e);
                         }
                     }
@@ -235,7 +308,7 @@ pub async fn run(o: Options) -> Result<bool> {
         }
     }
 
-    if !github_fmt {
+    if text {
         println!();
         println!(
             "Average quality score: {}",
@@ -247,28 +320,71 @@ pub async fn run(o: Options) -> Result<bool> {
         write_summary(file, &rows, o.threshold, &scan.problems)?;
     }
 
+    if o.format == Format::Json {
+        let summary = JsonSummary::of(
+            rows.iter().map(|r| r.passed),
+            reports.iter().map(|r| r.quality() as u32),
+        );
+        let skills = reports
+            .into_iter()
+            .zip(&rows)
+            .map(|(report, row)| JsonSkill {
+                report,
+                passed: row.passed,
+                runtime: row.runtime.clone(),
+            })
+            .collect();
+        print_json(&JsonReport {
+            passed: all_passed,
+            threshold: o.threshold,
+            path: discover::slash(&o.path),
+            skills,
+            summary,
+            problems: scan.problems.clone(),
+            notes,
+        })?;
+    }
+
     Ok(all_passed)
+}
+
+fn print_json(v: &impl Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(v)?);
+    Ok(())
+}
+
+/// A finding's message with its fix, for annotations.
+fn with_fix(message: &str, fix: Option<&str>) -> String {
+    match fix {
+        Some(f) => format!("{message}\nFix: {f}"),
+        None => message.to_string(),
+    }
 }
 
 /// Report what discovery couldn't scan. Returns false if anything was missed:
 /// a partial scan must not pass the gate.
-fn report_scan_problems(scan: &discover::Scan, github_fmt: bool) -> bool {
+fn report_scan_problems(scan: &discover::Scan, format: Format) -> bool {
     for p in &scan.problems {
         let msg = format!("couldn't scan {p}; fix or remove it so every skill is checked");
-        if github_fmt {
-            annotate("error", None, "pruf incomplete scan", &msg);
-        } else {
-            println!("\x1b[31mERROR\x1b[0m {msg}");
+        match format {
+            Format::Github => annotate("error", None, "pruf incomplete scan", &msg),
+            Format::Text => println!("\x1b[31mERROR\x1b[0m {msg}"),
+            // Listed under `problems`.
+            Format::Json => {}
         }
     }
     scan.problems.is_empty()
 }
 
-/// Report that nothing was found. Returns whether that's acceptable.
-fn report_empty(o: &Options, github_fmt: bool) -> bool {
+/// Report that nothing was found. Returns whether that's acceptable. In JSON
+/// mode the message goes into `notes`.
+fn report_empty(o: &Options, notes: &mut Vec<String>) -> bool {
     if o.allow_empty {
-        if !github_fmt {
-            println!("No SKILL.md files found in {}", o.path.display());
+        let msg = format!("No SKILL.md files found in {}", o.path.display());
+        match o.format {
+            Format::Text => println!("{msg}"),
+            Format::Json => notes.push(msg),
+            Format::Github => {}
         }
         return true;
     }
@@ -277,10 +393,10 @@ fn report_empty(o: &Options, github_fmt: bool) -> bool {
          Point pruf ci at your skills, or pass --allow-empty if that's expected.",
         o.path.display()
     );
-    if github_fmt {
-        annotate("error", None, "pruf", &msg);
-    } else {
-        println!("\x1b[31mFAIL\x1b[0m {msg}");
+    match o.format {
+        Format::Github => annotate("error", None, "pruf", &msg),
+        Format::Text => println!("\x1b[31mFAIL\x1b[0m {msg}"),
+        Format::Json => notes.push(msg),
     }
     false
 }
@@ -514,16 +630,32 @@ async fn run_cloud(o: &Options) -> Result<bool> {
     use crate::api::{CiFileResult, CiJobRequest, Client};
 
     let github_fmt = o.format == Format::Github;
+    let text = o.format == Format::Text;
     // Decide what to upload before touching the network.
     let scan = discover::scan(&o.path)?;
-    let mut all_passed = report_scan_problems(&scan, github_fmt);
+    let mut notes = Vec::new();
+    let mut all_passed = report_scan_problems(&scan, o.format);
     if scan.files.is_empty() {
-        let passed = report_empty(o, github_fmt) && all_passed;
+        let passed = report_empty(o, &mut notes) && all_passed;
         if let Some(file) = &o.summary {
             write_summary(file, &[], o.threshold, &scan.problems)?;
         }
+        if o.format == Format::Json {
+            print_json(&serde_json::json!({
+                "passed": passed,
+                "threshold": o.threshold,
+                "path": discover::slash(&o.path),
+                "cloud": true,
+                "job_id": null,
+                "skills": [],
+                "summary": JsonSummary::of(std::iter::empty(), std::iter::empty()),
+                "problems": scan.problems,
+                "notes": notes,
+            }))?;
+        }
         return Ok(passed);
     }
+    let mut job_id = None;
     let root = upload_root(&o.path)?;
     let mut skills = Vec::new();
     let mut rejected = Vec::new();
@@ -566,6 +698,7 @@ async fn run_cloud(o: &Options) -> Result<bool> {
             })
             .await?;
         anstream::eprintln!("Cloud CI job {} ({})", created.job_id, client.base());
+        job_id = Some(created.job_id.clone());
 
         let deadline = std::time::Instant::now() + o.timeout;
         let mut wait = std::time::Duration::from_secs(created.poll_after_secs.max(1));
@@ -620,10 +753,20 @@ async fn run_cloud(o: &Options) -> Result<bool> {
                 );
             }
             for e in &r.errors {
-                annotate("error", file, &format!("pruf {}", e.code), &e.message);
+                annotate(
+                    "error",
+                    file,
+                    &format!("pruf {}", e.code),
+                    &with_fix(&e.message, e.fix.as_deref()),
+                );
             }
             for w in &r.warnings {
-                annotate("warning", file, &format!("pruf {}", w.code), &w.message);
+                annotate(
+                    "warning",
+                    file,
+                    &format!("pruf {}", w.code),
+                    &with_fix(&w.message, w.fix.as_deref()),
+                );
             }
             for c in r.cells.iter().filter(|c| c.status == "ok") {
                 if let Some(rate) = c.trigger_rate {
@@ -635,7 +778,7 @@ async fn run_cloud(o: &Options) -> Result<bool> {
                     );
                 }
             }
-        } else {
+        } else if text {
             let status = if r.passed {
                 "\x1b[32mPASS\x1b[0m"
             } else {
@@ -654,6 +797,7 @@ async fn run_cloud(o: &Options) -> Result<bool> {
             }
             for e in &r.errors {
                 println!("  \x1b[31mERROR\x1b[0m [{}]: {}", e.code, e.message);
+                check::print_fix(e.fix.as_deref());
             }
             for c in &r.cells {
                 match (c.status.as_str(), c.trigger_rate) {
@@ -714,6 +858,26 @@ async fn run_cloud(o: &Options) -> Result<bool> {
             })
             .collect();
         write_summary(file, &rows, o.threshold, &scan.problems)?;
+    }
+    if o.format == Format::Json {
+        let summary = JsonSummary::of(
+            results.iter().map(|r| r.passed),
+            results
+                .iter()
+                .filter(|r| r.parse_error.is_none())
+                .map(|r| r.quality_score as u32),
+        );
+        print_json(&serde_json::json!({
+            "passed": all_passed,
+            "threshold": o.threshold,
+            "path": discover::slash(&o.path),
+            "cloud": true,
+            "job_id": job_id,
+            "skills": results,
+            "summary": summary,
+            "problems": scan.problems,
+            "notes": notes,
+        }))?;
     }
     Ok(all_passed)
 }

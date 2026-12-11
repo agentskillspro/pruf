@@ -281,3 +281,14 @@ jobs:
           major="v${VERSION%%.*}"
           git tag -f "$major" "$GITHUB_SHA"
           git push -f origin "refs/tags/$major"
+      - name: Remind to publish on the GitHub Marketplace
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "### Publish v$VERSION on the GitHub Marketplace"
+            echo "GitHub only allows this in the web UI: open"
+            echo "https://github.com/$REPO/releases/tag/v$VERSION, choose **Edit**, tick"
+            echo "**Publish this Action to the GitHub Marketplace**, then **Update release**."
+          } >> "$GITHUB_STEP_SUMMARY"

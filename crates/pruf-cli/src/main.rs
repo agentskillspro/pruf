@@ -28,7 +28,8 @@ Test against your real agent (needs that agent's CLI):
 Gate in CI:
   ci           Fail the build on broken or low-quality skills
 
-Use inside Claude:
+Use inside your agent (Claude Code, Codex):
+  init         Install pruf's skill so your agent knows how to use pruf
   mcp          Serve pruf's tools over MCP (claude mcp add pruf -- pruf mcp)
 
 AgentSkillsPro (optional account):
@@ -42,13 +43,66 @@ AgentSkillsPro (optional account):
   login        Log in to AgentSkillsPro
   logout       Log out";
 
+/// The end of `pruf --help`: what an agent or script needs to drive pruf.
+const AFTER_HELP: &str = "\
+Run `pruf` with no arguments to check every skill in this project (.claude/skills,
+.agents/skills) and your personal skills (~/.claude/skills, ~/.agents/skills, ~/.codex/skills).
+
+For scripts and agents:
+  --json       every command that reports something takes it (check, lint and ci also
+               accept --format json); results on stdout, logs on stderr. With --json,
+               an error is one object on stdout: {\"error\":{\"message\":..,\"kind\":..}}
+  Exit codes   0 ok, 1 problems found (failing skills, a failed gate), 2 error or bad usage
+  Offline      doctor, check, lint, why-not and ci (without --cloud). Nothing prompts.
+  Accounts     set PRUF_API_KEY (`pruf login` opens a browser)
+  Fixing       findings carry a `fix`; after editing, rerun the same command
+  MCP          codex mcp add pruf -- pruf mcp   |   claude mcp add pruf -- pruf mcp
+
+Docs: https://pruf.agentskillspro.com/docs/";
+
+const CHECK_AFTER_HELP: &str = "\
+Examples:
+  pruf check .claude/skills/my-skill       # one skill (its folder or SKILL.md)
+  pruf check . --json                      # [{path, name, valid, quality_score, errors, warnings}]
+
+Each error and warning has a code (https://pruf.agentskillspro.com/lint/) and, where pruf
+can name one, a `fix`. Exit codes: 0 all valid, 1 a skill has errors, 2 error.";
+
+const WHY_NOT_AFTER_HELP: &str = "\
+Examples:
+  pruf why-not .claude/skills/code-review \"check my changes before I merge\"
+  pruf why-not .claude/skills/code-review \"check my changes\" --all --json
+
+Exit codes: 0 when it ran (read the verdict), 2 error.";
+
+/// The end of `pruf ci --help`: copy-paste CI setup, pinned to this release.
+const CI_AFTER_HELP: &str = concat!(
+    "GitHub Actions (.github/workflows/skills.yml):\n",
+    "  on: pull_request\n",
+    "  jobs:\n",
+    "    pruf:\n",
+    "      runs-on: ubuntu-latest\n",
+    "      steps:\n",
+    "        - uses: actions/checkout@v4\n",
+    "        - uses: agentskillspro/pruf@v",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "          with:\n",
+    "            path: .\n",
+    "            threshold: 70\n",
+    "\n",
+    "Any other CI: pruf ci . --format github   (annotations; exit 1 fails the job)\n",
+    "Machine-readable: pruf ci . --json\n",
+    "Exit codes: 0 every skill passed, 1 a skill failed or nothing was found, 2 error"
+);
+
 #[derive(Parser)]
 #[command(name = "pruf", version, propagate_version = true)]
 #[command(about = "Find out why your Claude Agent Skill doesn't fire, and fix it.")]
 #[command(
     help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}\n\nOptions:\n{options}{after-help}",
     before_help = COMMAND_GROUPS,
-    after_help = "Run `pruf` with no arguments to check every skill in this project and ~/.claude/skills.\nDocs: https://pruf.agentskillspro.com/docs/"
+    after_help = AFTER_HELP
 )]
 struct Cli {
     #[command(subcommand)]
@@ -62,8 +116,13 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Health-check every skill an agent would see: lint, conflicts, next steps
+    #[command(after_help = "\
+Examples:
+  pruf                     # same as pruf doctor
+  pruf doctor --json       # {skills: [...], conflicts: [...], next_steps: [...]}
+  pruf doctor skills/      # only the skills under skills/")]
     Doctor {
-        /// Only check skills under this path (default: project + ~/.claude/skills)
+        /// Only check skills under this path (default: the project's and your personal skills)
         path: Option<PathBuf>,
 
         /// Output as JSON
@@ -72,13 +131,18 @@ enum Commands {
     },
 
     /// Lint SKILL.md files: errors, warnings, quality score
+    #[command(after_help = CHECK_AFTER_HELP)]
     Check {
-        /// SKILL.md file or directory (default: project + ~/.claude/skills)
+        /// SKILL.md file or directory (default: the project's and your personal skills)
         path: Option<PathBuf>,
 
         /// Output format
         #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
         format: commands::check::Format,
+
+        /// Output as JSON (same as --format json)
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -86,13 +150,18 @@ enum Commands {
     },
 
     /// Alias for check
+    #[command(after_help = CHECK_AFTER_HELP)]
     Lint {
-        /// SKILL.md file or directory (default: project + ~/.claude/skills)
+        /// SKILL.md file or directory (default: the project's and your personal skills)
         path: Option<PathBuf>,
 
         /// Output format
         #[arg(short, long, value_enum, default_value_t = commands::check::Format::Text)]
         format: commands::check::Format,
+
+        /// Output as JSON (same as --format json)
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
 
         /// Maximum allowed token count (default: 10000)
         #[arg(long)]
@@ -121,6 +190,7 @@ enum Commands {
     },
 
     /// Explain why a skill didn't fire for a prompt (offline)
+    #[command(after_help = WHY_NOT_AFTER_HELP)]
     WhyNot {
         /// SKILL.md file or its directory
         skill: PathBuf,
@@ -220,6 +290,7 @@ enum Commands {
     },
 
     /// Fail the build on broken or low-quality skills
+    #[command(after_help = CI_AFTER_HELP)]
     Ci {
         /// Path to check
         #[arg(default_value = ".")]
@@ -245,6 +316,10 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = commands::ci::Format::Text)]
         format: commands::ci::Format,
 
+        /// Output as JSON (same as --format json)
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
+
         /// Run the checks on AgentSkillsPro instead of locally (needs `pruf login`)
         #[arg(long)]
         cloud: bool,
@@ -256,6 +331,28 @@ enum Commands {
         /// Also append a markdown summary to this file (e.g. $GITHUB_STEP_SUMMARY)
         #[arg(long, value_name = "FILE")]
         summary: Option<PathBuf>,
+    },
+
+    /// Install pruf's skill for Claude Code and Codex, so they know when and how to run pruf
+    #[command(
+        after_help = "Writes .claude/skills/pruf/SKILL.md (Claude Code) and .agents/skills/pruf/SKILL.md (Codex)\nin this project, or under your home directory with --global."
+    )]
+    Init {
+        /// Which agent to install it for
+        #[arg(long, value_enum, default_value_t = commands::init::Agent::All)]
+        agent: commands::init::Agent,
+
+        /// Install for every project (~/.claude/skills, ~/.agents/skills)
+        #[arg(long)]
+        global: bool,
+
+        /// Replace a copy that differs (e.g. one you edited)
+        #[arg(long)]
+        force: bool,
+
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
     },
 
     /// Serve pruf's tools over MCP (stdio)
@@ -408,9 +505,106 @@ enum Commands {
     },
 }
 
+impl Commands {
+    /// Whether the caller asked for machine-readable output.
+    fn wants_json(&self) -> bool {
+        match self {
+            Commands::Check { json, format, .. } | Commands::Lint { json, format, .. } => {
+                *json || *format == commands::check::Format::Json
+            }
+            Commands::Ci { json, format, .. } => *json || *format == commands::ci::Format::Json,
+            Commands::Doctor { json, .. }
+            | Commands::Trace { json, .. }
+            | Commands::WhyNot { json, .. }
+            | Commands::Compare { json, .. }
+            | Commands::Bench { json, .. }
+            | Commands::Improve { json, .. }
+            | Commands::Publish { json, .. }
+            | Commands::Leaderboard { json, .. }
+            | Commands::Results { json, .. }
+            | Commands::Install { json, .. }
+            | Commands::Search { json, .. }
+            | Commands::Submit { json, .. }
+            | Commands::Update { json, .. }
+            | Commands::Init { json, .. } => *json,
+            Commands::Mcp { .. } | Commands::Login { .. } | Commands::Logout => false,
+        }
+    }
+}
+
+/// Whether raw arguments ask for JSON, for errors clap reports before a
+/// command exists.
+fn args_want_json(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--json" || a == "--format=json")
+        || args
+            .windows(2)
+            .any(|w| matches!(w[0].as_str(), "--format" | "-f") && w[1] == "json")
+}
+
+/// What went wrong, coarsely, so a script can decide what to do next.
+fn error_kind(e: &anyhow::Error) -> &'static str {
+    use api::ApiError;
+    for cause in e.chain() {
+        if let Some(api) = cause.downcast_ref::<ApiError>() {
+            return match api {
+                ApiError::Unauthorized | ApiError::Forbidden(_) | ApiError::PaymentRequired(_) => {
+                    "auth"
+                }
+                ApiError::NotFound(_) => "not_found",
+                ApiError::Network { .. } => "network",
+                ApiError::RateLimited => "rate_limited",
+                ApiError::Conflict(_) => "conflict",
+                ApiError::BadRequest(_) => "invalid",
+                ApiError::Unsupported(_) | ApiError::Server { .. } | ApiError::Decode(..) => "api",
+            };
+        }
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            return match io.kind() {
+                std::io::ErrorKind::NotFound => "not_found",
+                std::io::ErrorKind::PermissionDenied => "permission",
+                _ => "io",
+            };
+        }
+    }
+    let msg = e.to_string();
+    if msg.starts_with("path not found") || msg.starts_with("no SKILL.md in") {
+        "not_found"
+    } else {
+        "error"
+    }
+}
+
+/// `{"error":{"message":..,"kind":..}}` on stdout.
+fn print_json_error(message: &str, kind: &str) {
+    let v = serde_json::json!({ "error": { "message": message, "kind": kind } });
+    println!("{v}");
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            use clap::error::ErrorKind;
+            let args: Vec<String> = std::env::args().collect();
+            let shows_help = matches!(
+                e.kind(),
+                ErrorKind::DisplayHelp
+                    | ErrorKind::DisplayVersion
+                    | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            );
+            if !shows_help && args_want_json(&args) {
+                let rendered = e.render().to_string();
+                let first = rendered
+                    .lines()
+                    .next()
+                    .unwrap_or("invalid arguments")
+                    .trim_start_matches("error: ");
+                print_json_error(first, "usage");
+            }
+            e.exit();
+        }
+    };
 
     // Logs go to stderr so stdout stays clean for JSON and MCP.
     let filter = if cli.verbose {
@@ -423,16 +617,19 @@ async fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
 
-    match run(cli.command.unwrap_or(Commands::Doctor {
+    let command = cli.command.unwrap_or(Commands::Doctor {
         path: None,
         json: false,
-    }))
-    .await
-    {
+    });
+    let json = command.wants_json();
+    match run(command).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
             anstream::eprintln!("\x1b[31merror:\x1b[0m {e:#}");
+            if json {
+                print_json_error(&format!("{e:#}"), error_kind(&e));
+            }
             ExitCode::from(2)
         }
     }
@@ -446,13 +643,22 @@ async fn run(command: Commands) -> Result<bool> {
         Commands::Check {
             path,
             format,
+            json,
             max_tokens,
         }
         | Commands::Lint {
             path,
             format,
+            json,
             max_tokens,
-        } => commands::check::run(path, format, max_tokens).await,
+        } => {
+            let format = if json {
+                commands::check::Format::Json
+            } else {
+                format
+            };
+            commands::check::run(path, format, max_tokens).await
+        }
         Commands::Trace {
             skill,
             prompt,
@@ -509,6 +715,7 @@ async fn run(command: Commands) -> Result<bool> {
             skip_unavailable_harness,
             allow_empty,
             format,
+            json,
             cloud,
             timeout,
             summary,
@@ -519,13 +726,23 @@ async fn run(command: Commands) -> Result<bool> {
                 harness,
                 skip_unavailable_harness,
                 allow_empty,
-                format,
+                format: if json {
+                    commands::ci::Format::Json
+                } else {
+                    format
+                },
                 cloud,
                 timeout: std::time::Duration::from_secs(timeout),
                 summary,
             })
             .await
         }
+        Commands::Init {
+            agent,
+            global,
+            force,
+            json,
+        } => ok(commands::init::run(agent, global, force, json)),
         Commands::Mcp { port } => ok(commands::mcp::run(port).await),
         Commands::Login { api_key } => ok(commands::login::run(api_key).await),
         Commands::Logout => ok(commands::logout::run().await),

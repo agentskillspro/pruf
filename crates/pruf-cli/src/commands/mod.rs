@@ -6,6 +6,7 @@ pub mod ci;
 pub mod compare;
 pub mod doctor;
 pub mod improve;
+pub mod init;
 pub mod install;
 pub mod leaderboard;
 pub mod login;

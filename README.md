@@ -13,8 +13,9 @@ npx @agentskillspro/pruf
 
 ![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/doctor.png)
 
-pruf finds every skill Claude Code would load (`.claude/skills/` and
-`~/.claude/skills/`). It reports:
+pruf finds every skill Claude Code or Codex would load (`.claude/skills/` and
+`.agents/skills/` in the project, plus `~/.claude/skills/`, `~/.agents/skills/`
+and `~/.codex/skills/`). It reports:
 
 - skills that break the Agent Skills spec, so agents may not load them;
 - descriptions that don't say what prompts the skill is for;
@@ -39,10 +40,10 @@ Prebuilt binaries for Linux (static), macOS and Windows are on the
 ### "My skill doesn't trigger"
 
 ```sh
-pruf why-not .claude/skills/code-review "save my changes"
+pruf why-not .claude/skills/code-review "look over my work before I merge it"
 ```
 
-![pruf why-not output: the code-review skill probably won't fire for "save my changes", a lexical overlap of 0.00 against pruf's 0.60 match threshold, with a suggested description](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
+![pruf why-not output: the code-review skill probably won't fire for "look over my work before I merge it": none of the prompt's 3 key words are in its description, the missing words, and a suggested description that keeps the current one](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/why-not.png)
 
 You get:
 
@@ -138,16 +139,39 @@ wins. Other agents (`--agent cursor|codex|opencode|aider|droid`) are
 experimental: pruf can see that they answered, but not whether they used the
 skill.
 
-### "Let Claude check its own skills"
+### "Let my agent check and fix its own skills"
+
+```sh
+npx @agentskillspro/pruf init     # teach Claude Code and Codex to use pruf
+```
+
+That installs pruf's skill in `.claude/skills/pruf` and `.agents/skills/pruf`
+(`--global` for every project). Ask your agent to check or fix your skills and
+it runs pruf on its own; in Claude Code the skill pre-approves pruf's offline
+commands, so it doesn't stop to ask. Without the skill, `pruf --help` tells an
+agent what it needs. Every command takes `--json`,
+findings carry a concrete `fix`, exit codes are `0` ok, `1` problems found,
+`2` error, and nothing prompts. `why-not` lists the words a description is
+missing, so an agent fixes it by adding them rather than by deleting what the
+skill already covers.
+
+As an MCP server:
 
 ```sh
 claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
+codex mcp add pruf -- npx -y @agentskillspro/pruf mcp
 ```
 
-This gives Claude the `skill_audit`, `skill_diagnose`, `skill_trace` and
-`skill_compare` tools. The first two run locally; the last two run your agent
-like `pruf trace` does. There's also a [skill](skill/SKILL.md) you can drop
-into `.claude/skills/pruf/`.
+This adds the `skill_audit`, `skill_diagnose`, `skill_trace` and
+`skill_compare` tools. The first two are offline and marked read-only: Codex
+runs them without asking, and Claude Code asks once (or add
+`"mcp__pruf__skill_audit"` and `"mcp__pruf__skill_diagnose"` to
+`permissions.allow` in `.claude/settings.json`). The last two run your agent
+like `pruf trace` does, so they always ask. The skill `pruf init` installs is
+[skills/pruf/SKILL.md](skills/pruf/SKILL.md).
+
+Both agents protect their own skill folders (`.claude/`, `.agents/`), so they
+ask before editing a skill there; approve the edit when they do.
 
 ### "Is someone else's skill going to steal my prompts?"
 

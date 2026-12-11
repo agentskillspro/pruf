@@ -8,7 +8,7 @@
 //! a skills directory) is intentionally omitted.
 
 use pruf_core::{
-    LintConfig, count_tokens, lint_skill, parse_skill, skill_overlap, suggest_rewrite,
+    LintConfig, count_tokens, lint_skill, parse_skill, prompt_coverage, skill_text, suggest_rewrite,
 };
 use wasm_bindgen::prelude::*;
 
@@ -37,12 +37,12 @@ pub fn tokens(text: &str) -> Result<usize, JsValue> {
     count_tokens(text).map_err(err)
 }
 
-/// Trigger-diagnosis overlap score in [0,1] between a skill description+triggers
-/// and a prompt. `triggers_json` is a JSON array of strings.
+/// How much of `prompt` a SKILL.md covers: `{ score, matched, missing }` as
+/// JSON, the share of the prompt's key words its name and description use.
 #[wasm_bindgen]
-pub fn overlap(description: &str, prompt: &str, triggers_json: &str) -> Result<f64, JsValue> {
-    let triggers: Vec<String> = serde_json::from_str(triggers_json).map_err(err)?;
-    Ok(skill_overlap(description, prompt, &triggers))
+pub fn overlap(content: &str, prompt: &str) -> Result<String, JsValue> {
+    let skill = parse_skill(content).map_err(err)?;
+    serde_json::to_string(&prompt_coverage(&skill_text(&skill), prompt)).map_err(err)
 }
 
 /// Suggest a rewrite for a skill given prompts it failed to fire on.

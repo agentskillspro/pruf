@@ -28,6 +28,8 @@ pub async fn handle(arguments: serde_json::Value) -> Result<serde_json::Value, M
         "failure_mode": result.failure_mode,
         "overlap_score": (result.semantic_overlap_score * 1000.0).round() / 1000.0,
         "threshold": pruf_core::diagnose::OVERLAP_THRESHOLD,
+        "matched_terms": result.matched_terms,
+        "missing_terms": result.missing_terms,
         "suggested_rewrite": result.suggested_rewrite,
         "details": result.explanation,
     })))

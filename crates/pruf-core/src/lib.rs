@@ -40,7 +40,9 @@ pub use lint::{LintConfig, LintResult, lint_skill, lint_skill_at};
 pub use load::load_skill;
 pub use parser::parse_skill;
 pub use rewrite::{RewriteSuggestion, apply_suggestion, suggest_rewrite};
-pub use scoring::{overlap_above_threshold, semantic_overlap, skill_overlap};
+pub use scoring::{
+    Coverage, overlap_above_threshold, prompt_coverage, semantic_overlap, skill_overlap, skill_text,
+};
 pub use token::count_tokens;
 pub use types::{
     CompareMetrics, CompareResult, DecisionNode, DecisionOutcome, DiagnoseResult, FailureMode,
