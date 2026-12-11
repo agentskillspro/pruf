@@ -153,6 +153,8 @@ pub async fn run(o: Options) -> Result<()> {
     // its settings are brought in line with the options first (so a listing
     // made private is private before anything is uploaded), and the bundle
     // goes up as a new version, in place with --replace, or not at all.
+    // Who can install it once published: (private, price in cents).
+    let mut audience = (listing.private, listing.price_cents);
     let upload_version = match client.create_listing(&listing).await {
         Ok(_) => Some(listing.version.clone()),
         Err(ApiError::Conflict(_)) => {
@@ -163,6 +165,10 @@ pub async fn run(o: Options) -> Result<()> {
                 Err(e) => return Err(e.into()),
             };
             let plan = plan_republish(&o, wanted.as_deref(), &existing)?;
+            audience = (
+                existing.private || plan.settings.private == Some(true),
+                plan.settings.price_cents.unwrap_or(existing.price_cents),
+            );
             if !plan.settings.is_empty() {
                 update_settings(&client, &slug, &plan.settings, &taken).await?;
                 if !o.json {
@@ -215,6 +221,17 @@ pub async fn run(o: Options) -> Result<()> {
                 }
             }
         }
+        // The API checks the plan and payout rules before it looks for an
+        // existing listing, so these come back for new and existing alike.
+        Err(ApiError::Forbidden(_)) if o.private => bail!(
+            "couldn't publish `{slug}` as private: private listings need an Enterprise plan. Nothing was uploaded"
+        ),
+        Err(ApiError::Forbidden(m)) => {
+            bail!("AgentSkillsPro won't let this account publish ({m}). Nothing was uploaded")
+        }
+        Err(ApiError::PaymentRequired(_)) => bail!(
+            "charging for `{slug}` needs a connected payout account (AgentSkillsPro console, Publisher). Nothing was uploaded"
+        ),
         Err(e) => return Err(e.into()),
     };
 
@@ -249,8 +266,13 @@ pub async fn run(o: Options) -> Result<()> {
             confirmed.slug, confirmed.version, lint.quality_score, confirmed.scan
         );
         println!("  https://www.agentskillspro.com/skills/{}", confirmed.slug);
+        let who = match audience {
+            (true, _) => "People in your workspace",
+            (false, p) if p > 0 => "Anyone who buys it",
+            _ => "Anyone",
+        };
         println!(
-            "  Anyone can now run: \x1b[36mpruf install {}\x1b[0m",
+            "  {who} can now run: \x1b[36mpruf install {}\x1b[0m",
             confirmed.slug
         );
     }

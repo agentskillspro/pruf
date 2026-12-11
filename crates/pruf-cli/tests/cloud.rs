@@ -1055,6 +1055,43 @@ async fn republish_refuses_an_older_or_invalid_version() {
     }
 }
 
+/// The API checks plan and payout rules when creating a listing, before it
+/// reports that one exists: those refusals need the same instructions.
+#[tokio::test]
+async fn publish_explains_plan_and_payout_refusals_on_create() {
+    for (status, args, expect) in [
+        (
+            403,
+            vec!["--private"],
+            "private listings need an Enterprise plan",
+        ),
+        (
+            402,
+            vec!["--price-cents", "900"],
+            "needs a connected payout account",
+        ),
+    ] {
+        let env = Env::new().await;
+        let dir = env.write_skill("code-review", SKILL);
+        Mock::given(method("POST"))
+            .and(path("/v1/marketplace/listings"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({ "error": "no" })))
+            .mount(&env.server)
+            .await;
+        let mut cmd = env.pruf();
+        cmd.arg("publish")
+            .arg(&dir)
+            .args(&args)
+            .env("PRUF_API_KEY", "aspk_pub");
+        run(cmd)
+            .await
+            .code(2)
+            .stderr(predicate::str::contains(expect))
+            .stderr(predicate::str::contains("Nothing was uploaded"));
+        assert!(!uploaded(&env).await, "{args:?}");
+    }
+}
+
 /// The API's refusals become instructions, and nothing is uploaded.
 #[tokio::test]
 async fn republish_explains_settings_the_account_cannot_have() {
