@@ -25,6 +25,12 @@ It ends with the next command to run.
 
 ## Install
 
+> **Not published yet.** 0.1.0 has not been tagged, so the npm, Cargo, Scoop,
+> winget, AUR, install.sh and Docker commands below (and the `@v0` Action) will
+> work once it is released ([#12](https://github.com/agentskillspro/pruf/issues/12)).
+> Until then, use `brew install agentskillspro/tap/pruf` (builds from source) or
+> `cargo install --locked --git https://github.com/agentskillspro/pruf pruf`.
+
 ```sh
 npx @agentskillspro/pruf                    # run without installing (Node 18+)
 brew install agentskillspro/tap/pruf        # macOS, Linux
