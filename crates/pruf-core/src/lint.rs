@@ -536,6 +536,23 @@ fn says_when_to_use(desc: &str) -> bool {
     .any(|cue| d.contains(cue))
 }
 
+/// Lines longer than this get W005 unless they are prose.
+const LONG_LINE: usize = 200;
+
+/// A word longer than this (a URL, a hash, base64) makes a line hard to read
+/// and diff, so a line containing one isn't treated as prose.
+const LONG_TOKEN: usize = 80;
+
+/// Whether `line` (leading whitespace removed, outside a code block) is
+/// ordinary prose: a paragraph, list item or quote rather than a heading, a
+/// table row or a line held together by one long token.
+fn is_prose_line(line: &str) -> bool {
+    !line.starts_with('#')
+        && !line.starts_with('|')
+        && line.split_whitespace().count() > 1
+        && line.split_whitespace().all(|w| w.len() <= LONG_TOKEN)
+}
+
 /// Check for common content issues. `offset` turns body line numbers into
 /// file line numbers.
 fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWarning>) {
@@ -549,13 +566,24 @@ fn check_content_issues(content: &str, offset: usize, warnings: &mut Vec<LintWar
         });
     }
 
-    // Check for very long lines
+    // Check for very long lines. A paragraph (or list item) written on one
+    // line reads the same to an agent as a hard-wrapped one, so only lines
+    // where length hurts count: code, tables, headings and long unbroken
+    // tokens.
+    let mut in_fence = false;
     for (i, line) in content.lines().enumerate() {
-        if line.len() > 200 {
+        let trimmed = line.trim_start();
+        let fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        let code = in_fence || fence;
+        if fence {
+            in_fence = !in_fence;
+        }
+        if line.len() > LONG_LINE && (code || !is_prose_line(trimmed)) {
             let n = offset + i + 1;
+            let kind = if code { "code line" } else { "line" };
             warnings.push(LintWarning {
                 code: "W005".to_string(),
-                message: format!("Line {n} is very long ({} chars)", line.len()),
+                message: format!("Line {n} is a very long {kind} ({} chars)", line.len()),
                 line: Some(n),
                 fix: None,
             });
@@ -870,6 +898,40 @@ This is a valid skill with a reasonable description."#;
         let result = lint_skill(&skill, &config);
 
         assert!(result.warnings.iter().any(|w| w.code == "W005"));
+    }
+
+    #[test]
+    fn long_prose_lines_are_not_w005() {
+        let paragraph = "Read the release notes in full before you write anything, then group \
+            the changes by area, keep each bullet to one sentence, and name the pull request for \
+            every change so the reader can follow it up later without searching.";
+        assert!(paragraph.len() > LONG_LINE);
+        let quiet = [
+            paragraph.to_string(),
+            format!("- {paragraph}"),
+            format!("1. {paragraph}"),
+            format!("> {paragraph}"),
+        ];
+        for body in quiet {
+            let r = lint(&format!(
+                "---\nname: x\ndescription: Format code. Use when asked to format.\n---\n\n# X\n\n{body}\n"
+            ));
+            assert!(!r.warnings.iter().any(|w| w.code == "W005"), "{body}");
+        }
+
+        let url = format!("See https://example.com/{}", "a".repeat(200));
+        let loud = [
+            format!("```sh\n{paragraph}\n```"),
+            format!("| {paragraph} | x |"),
+            format!("## {paragraph}"),
+            url,
+        ];
+        for body in loud {
+            let r = lint(&format!(
+                "---\nname: x\ndescription: Format code. Use when asked to format.\n---\n\n# X\n\n{body}\n"
+            ));
+            assert!(r.warnings.iter().any(|w| w.code == "W005"), "{body}");
+        }
     }
 
     #[test]
