@@ -54,4 +54,5 @@ jobs:
       - name: Check the unknown install value failed
         env:
           OUTCOME: ${{ steps.bad-install.outcome }}
-        run: test "$OUTCOME" = "failure" || { echo "::error::install: brew should fail"; exit 1; }
+        run: |
+          test "$OUTCOME" = "failure" || { echo "::error::install brew should fail"; exit 1; }
