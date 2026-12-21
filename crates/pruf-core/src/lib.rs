@@ -41,7 +41,8 @@ pub use load::load_skill;
 pub use parser::parse_skill;
 pub use rewrite::{RewriteSuggestion, apply_suggestion, suggest_rewrite};
 pub use scoring::{
-    Coverage, overlap_above_threshold, prompt_coverage, semantic_overlap, skill_overlap, skill_text,
+    Coverage, keyword_overlap, overlap_above_threshold, prompt_coverage, semantic_overlap,
+    skill_overlap, skill_text,
 };
 pub use token::count_tokens;
 pub use types::{

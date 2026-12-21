@@ -120,10 +120,21 @@ enum Commands {
 Examples:
   pruf                     # same as pruf doctor
   pruf doctor --json       # {skills: [...], conflicts: [...], next_steps: [...]}
-  pruf doctor skills/      # only the skills under skills/")]
+  pruf doctor skills/      # only the skills under skills/
+  pruf doctor --conflict-threshold 0.5   # report fewer competing pairs
+
+Competing skills: pairs whose names and descriptions share at least
+--conflict-threshold of their key words (keyword overlap, the measure
+why-not uses; wording, not meaning), and pairs that both match one of either
+skill's example prompts (triggers or quoted examples in the description), as
+why-not --all would report for that prompt. Conflicts never fail doctor.")]
     Doctor {
         /// Only check skills under this path (default: the project's and your personal skills)
         path: Option<PathBuf>,
+
+        /// Keyword overlap (0-1) at or above which two skills are reported as competing
+        #[arg(long, value_name = "0-1", default_value_t = pruf_core::diagnose::CONFLICT_THRESHOLD, value_parser = parse_fraction)]
+        conflict_threshold: f64,
 
         /// Output as JSON
         #[arg(long)]
@@ -620,6 +631,7 @@ async fn main() -> ExitCode {
 
     let command = cli.command.unwrap_or(Commands::Doctor {
         path: None,
+        conflict_threshold: pruf_core::diagnose::CONFLICT_THRESHOLD,
         json: false,
     });
     let json = command.wants_json();
@@ -640,7 +652,11 @@ async fn main() -> ExitCode {
 async fn run(command: Commands) -> Result<bool> {
     let ok = |r: Result<()>| r.map(|()| true);
     match command {
-        Commands::Doctor { path, json } => commands::doctor::run(path, json).await,
+        Commands::Doctor {
+            path,
+            conflict_threshold,
+            json,
+        } => commands::doctor::run(path, conflict_threshold, json).await,
         Commands::Check {
             path,
             format,
@@ -797,6 +813,16 @@ async fn run(command: Commands) -> Result<bool> {
         Commands::Update { name, force, json } => {
             ok(commands::update::run(name, force, json).await)
         }
+    }
+}
+
+/// A number from 0 to 1, for thresholds on a 0-1 score.
+fn parse_fraction(s: &str) -> Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("`{s}` isn't a number"))?;
+    if (0.0..=1.0).contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("{v} is outside 0-1"))
     }
 }
 

@@ -4,7 +4,7 @@
 //! the AgentSkillsPro API so every surface gives the same verdict.
 
 use crate::lint::{LintConfig, lint_skill};
-use crate::scoring::{Coverage, prompt_coverage, semantic_overlap, skill_overlap, skill_text};
+use crate::scoring::{Coverage, keyword_overlap, prompt_coverage, skill_overlap, skill_text};
 use crate::types::{DiagnoseResult, FailureMode, Skill};
 
 /// Share of the prompt's key words a skill's name and description must use for
@@ -18,8 +18,15 @@ pub const LOW_OVERLAP_THRESHOLD: f64 = 0.30;
 /// Token budget above which agents may deprioritize or skip a skill.
 pub const TOKEN_BUDGET_LIMIT: usize = 8000;
 
-/// Description overlap at or above which two skills compete for the same prompts.
-pub const CONFLICT_THRESHOLD: f64 = 0.45;
+/// Default [`keyword_overlap`] of two skills' names and descriptions at or
+/// above which `doctor` reports them as competing (`--conflict-threshold`).
+///
+/// A heuristic. Keyword overlap can't tell skills that compete from skills
+/// meant to work together, and on real skills the two kinds overlap: pairs
+/// that compete for the same prompts measured 0.39, a model-card writer and
+/// its reviewer 0.44. The default leans towards reporting, because a missed
+/// collision is the costlier mistake and conflicts never fail `doctor`.
+pub const CONFLICT_THRESHOLD: f64 = 0.35;
 
 /// A skill that also matches the prompt being diagnosed.
 #[derive(Debug, Clone)]
@@ -45,8 +52,8 @@ pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> Diagno
     let competing_skills: Vec<String> = others
         .iter()
         .filter_map(|c| {
-            let score = skill_overlap(c.skill, prompt);
-            (score >= OVERLAP_THRESHOLD).then(|| format!("{} (overlap: {score:.2})", c.label))
+            let score = match_score(c.skill, prompt)?;
+            Some(format!("{} (keyword overlap: {score:.2})", c.label))
         })
         .collect();
 
@@ -68,6 +75,32 @@ pub fn why_not(skill: &Skill, prompt: &str, others: &[Competitor<'_>]) -> Diagno
         competing_skills,
         suggested_rewrite,
     }
+}
+
+/// The skill's keyword overlap with `prompt` ([`skill_overlap`]) if it is at
+/// least [`OVERLAP_THRESHOLD`], the point at which pruf calls it a match. The
+/// one test `why-not --all` (competitors) and `doctor` (example prompts) use.
+pub fn match_score(skill: &Skill, prompt: &str) -> Option<f64> {
+    let score = skill_overlap(skill, prompt);
+    (score >= OVERLAP_THRESHOLD).then_some(score)
+}
+
+/// Prompts a skill says it is for: its `triggers` and the quoted examples in
+/// its description (`Use when asked "can I send this promotion"`).
+pub fn example_prompts(skill: &Skill) -> Vec<String> {
+    let mut prompts = skill.metadata.triggers.clone();
+    let description = skill.description.as_deref().unwrap_or("");
+    let normalized = description.replace(['\u{201c}', '\u{201d}'], "\"");
+    prompts.extend(
+        normalized
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::trim)
+            .filter(|p| p.split_whitespace().count() >= 2)
+            .map(str::to_string),
+    );
+    prompts
 }
 
 /// Whether the skill sets `disable-model-invocation: true`.
@@ -205,36 +238,56 @@ pub fn suggested_description(description: &str, prompt: &str) -> String {
     )
 }
 
-/// Two installed skills whose descriptions overlap enough to steal each other's prompts.
+/// Two installed skills that may steal each other's prompts.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Conflict {
     /// Index into the input slice.
     pub a: usize,
     /// Index into the input slice.
     pub b: usize,
+    /// [`keyword_overlap`] of the two skills' names and descriptions.
     pub overlap: f64,
+    /// An example prompt of either skill that both match ([`match_score`]),
+    /// so `why-not <skill> "<prompt>" --all` reports the other one too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
 }
 
-/// Find pairs of skills whose descriptions overlap at or above `threshold`,
-/// strongest first.
+/// Find pairs of skills that compete for the same prompts, strongest first:
+/// pairs whose names and descriptions have a [`keyword_overlap`] at or above
+/// `threshold`, and pairs that both match one of either skill's
+/// [`example_prompts`] (whatever their overlap), the same test
+/// `why-not --all` applies to a prompt.
 pub fn find_conflicts(skills: &[&Skill], threshold: f64) -> Vec<Conflict> {
-    let texts: Vec<String> = skills.iter().map(|s| trigger_text(s)).collect();
+    let texts: Vec<String> = skills.iter().map(|s| skill_text(s)).collect();
+    let examples: Vec<Vec<String>> = skills.iter().map(|s| example_prompts(s)).collect();
     let mut conflicts = Vec::new();
     for a in 0..skills.len() {
         for b in (a + 1)..skills.len() {
-            let overlap = semantic_overlap(&texts[a], &texts[b]);
-            if overlap >= threshold {
-                conflicts.push(Conflict { a, b, overlap });
+            let overlap = keyword_overlap(&texts[a], &texts[b]);
+            let prompt = examples[a]
+                .iter()
+                .chain(&examples[b])
+                .find(|p| {
+                    match_score(skills[a], p).is_some() && match_score(skills[b], p).is_some()
+                })
+                .cloned();
+            if overlap >= threshold || prompt.is_some() {
+                conflicts.push(Conflict {
+                    a,
+                    b,
+                    overlap,
+                    prompt,
+                });
             }
         }
     }
-    conflicts.sort_by(|x, y| y.overlap.total_cmp(&x.overlap));
+    conflicts.sort_by(|x, y| {
+        (y.prompt.is_some(), y.overlap)
+            .partial_cmp(&(x.prompt.is_some(), x.overlap))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     conflicts
-}
-
-/// The text an agent sees when deciding whether to load a skill.
-fn trigger_text(skill: &Skill) -> String {
-    skill.description.clone().unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -395,6 +448,52 @@ mod tests {
         let found = find_conflicts(&[&a, &b, &c], CONFLICT_THRESHOLD);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].a, found[0].b), (0, 1));
+    }
+
+    /// doctor and why-not --all agree: a prompt both skills advertise and
+    /// match is reported by both, whatever the descriptions' overlap.
+    #[test]
+    fn doctor_reports_what_why_not_all_reports_for_an_example_prompt() {
+        let a = skill(
+            "promo-check",
+            "Check a financial promotion before it is sent. Use when asked \"can I send this crypto promotion\".",
+        );
+        let b = skill(
+            "crypto-rules",
+            "Explain MiCA rules for crypto firms that send a promotion, onboard clients or hold assets.",
+        );
+        let prompt = "can I send this crypto promotion";
+        let others = [Competitor {
+            label: "crypto-rules".into(),
+            skill: &b,
+        }];
+        assert_eq!(why_not(&a, prompt, &others).competing_skills.len(), 1);
+
+        let found = find_conflicts(&[&a, &b], 0.99);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].prompt.as_deref(), Some(prompt));
+        assert!(found[0].overlap < 0.99);
+    }
+
+    #[test]
+    fn example_prompts_come_from_triggers_and_quotes() {
+        let s = parse_skill(
+            "---\nname: x\ndescription: Use when asked \"is this offer allowed\" or \u{201c}may we resell\u{201d}, not \"x\".\ntriggers:\n  - check an offer\n---\n\nBody.\n",
+        )
+        .unwrap();
+        assert_eq!(
+            example_prompts(&s),
+            vec!["check an offer", "is this offer allowed", "may we resell"]
+        );
+    }
+
+    #[test]
+    fn conflict_threshold_is_respected() {
+        let a = skill("a", "Write git commit messages from staged changes");
+        let b = skill("b", "Generate git commit messages for staged changes");
+        let overlap = find_conflicts(&[&a, &b], 0.0)[0].overlap;
+        assert_eq!(find_conflicts(&[&a, &b], overlap).len(), 1);
+        assert!(find_conflicts(&[&a, &b], overlap + 0.01).is_empty());
     }
 
     #[test]

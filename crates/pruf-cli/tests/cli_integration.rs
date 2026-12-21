@@ -144,6 +144,30 @@ fn doctor_json_has_skills_conflicts_and_next_steps() {
         "{pair}"
     );
     assert!(!v["next_steps"].as_array().unwrap().is_empty());
+    assert_eq!(v["conflict_measure"], "keyword_overlap");
+    assert_eq!(v["conflict_threshold"], 0.35);
+}
+
+#[test]
+fn doctor_conflict_threshold_is_configurable() {
+    let p = Project::new();
+    let run = |threshold: &str| -> serde_json::Value {
+        let out = p
+            .pruf()
+            .args(["doctor", "--json", "--conflict-threshold", threshold])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).expect("valid JSON")
+    };
+    assert_eq!(run("0.5")["conflicts"].as_array().unwrap().len(), 1);
+    let strict = run("1");
+    assert_eq!(strict["conflict_threshold"], 1.0);
+    assert_eq!(strict["conflicts"], serde_json::json!([]), "{strict}");
+    p.pruf()
+        .args(["doctor", "--conflict-threshold", "1.5"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("outside 0-1"));
 }
 
 #[test]

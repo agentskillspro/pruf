@@ -2,8 +2,11 @@
 //!
 //! - [`prompt_coverage`] / [`skill_overlap`]: how many of a prompt's key words a
 //!   skill's name and description use. Used by `why-not`, `improve` and `bench`.
+//! - [`keyword_overlap`]: the same key-word measure between two skills' texts.
+//!   Used by `doctor` to find pairs of skills that compete for the same
+//!   prompts, so `doctor` and `why-not --all` share one measure.
 //! - [`semantic_overlap`]: symmetric TF-IDF cosine similarity between two
-//!   texts. Used to find pairs of skills that compete for the same prompts.
+//!   texts (library API; no CLI command uses it).
 
 use std::collections::{HashMap, HashSet};
 
@@ -273,6 +276,17 @@ pub fn skill_overlap(skill: &crate::types::Skill, prompt: &str) -> f64 {
     prompt_coverage(&skill_text(skill), prompt).score
 }
 
+/// Keyword overlap between two texts: the share of the shorter text's key
+/// words that the other also uses, the larger of [`prompt_coverage`] in each
+/// direction. Same key words and stemming as `why-not`, so it measures shared
+/// wording, not meaning: two skills meant to work together (one writes a
+/// report, the other reviews it) can share as many words as two that compete.
+pub fn keyword_overlap(text_a: &str, text_b: &str) -> f64 {
+    prompt_coverage(text_a, text_b)
+        .score
+        .max(prompt_coverage(text_b, text_a).score)
+}
+
 /// Returns `true` if the semantic overlap between `text_a` and `text_b`
 /// meets or exceeds the given `threshold`.
 pub fn overlap_above_threshold(text_a: &str, text_b: &str, threshold: f64) -> bool {
@@ -375,6 +389,20 @@ mod tests {
             crate::parse_skill("---\nname: pdf-tables\ndescription: Extract data.\n---\nbody")
                 .unwrap();
         assert_eq!(skill_overlap(&skill, "pdf tables"), 1.0);
+    }
+
+    #[test]
+    fn keyword_overlap_is_symmetric_and_uses_the_shorter_text() {
+        let a = "Write git commit messages from staged changes";
+        let b = "Generate git commit messages for staged changes using conventional commits";
+        assert_eq!(keyword_overlap(a, b), keyword_overlap(b, a));
+        // a's key words: write, git, commit, messages, staged, changes; b uses 5.
+        assert!((keyword_overlap(a, b) - 5.0 / 6.0).abs() < 1e-9);
+        assert_eq!(
+            keyword_overlap("Extract PDF tables", "Convert CSV into charts"),
+            0.0
+        );
+        assert_eq!(keyword_overlap("", "anything"), 0.0);
     }
 
     #[test]

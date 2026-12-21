@@ -7,7 +7,6 @@
 
 use anstream::println;
 use anyhow::Result;
-use pruf_core::diagnose::CONFLICT_THRESHOLD;
 use pruf_core::{LintConfig, Skill, find_conflicts, parse_skill};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -49,18 +48,27 @@ struct Row {
 struct ConflictRow {
     a: String,
     b: String,
+    /// Keyword overlap of the two skills' names and descriptions.
     overlap: f64,
+    /// An example prompt both match (what why-not --all reports for it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 struct Report {
     skills: Vec<Row>,
     conflicts: Vec<ConflictRow>,
+    /// How `overlap` is measured, and the cut-off used.
+    conflict_measure: &'static str,
+    conflict_threshold: f64,
     next_steps: Vec<String>,
 }
 
+const CONFLICT_MEASURE: &str = "keyword_overlap";
+
 /// Returns whether every skill is free of errors.
-pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
+pub async fn run(path: Option<PathBuf>, conflict_threshold: f64, json: bool) -> Result<bool> {
     let cwd = std::env::current_dir()?;
     let home = crate::discover::home_dir();
     let base = path.clone().unwrap_or_else(|| cwd.clone());
@@ -83,6 +91,8 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
                 serde_json::to_string_pretty(&Report {
                     skills: vec![],
                     conflicts: vec![],
+                    conflict_measure: CONFLICT_MEASURE,
+                    conflict_threshold,
                     next_steps: vec![],
                 })?
             );
@@ -127,7 +137,7 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
         })
         .collect();
     let refs: Vec<&Skill> = parsed.iter().map(|(_, s)| s).collect();
-    let conflicts: Vec<ConflictRow> = find_conflicts(&refs, CONFLICT_THRESHOLD)
+    let conflicts: Vec<ConflictRow> = find_conflicts(&refs, conflict_threshold)
         .into_iter()
         // Skills only compete if the same agent loads both: a skill installed
         // for Claude Code (.claude/skills) and for Codex (.agents/skills), as
@@ -140,6 +150,7 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
             a: rows[parsed[c.a].0].path.clone(),
             b: rows[parsed[c.b].0].path.clone(),
             overlap: (c.overlap * 100.0).round() / 100.0,
+            prompt: c.prompt,
         })
         .collect();
 
@@ -148,6 +159,8 @@ pub async fn run(path: Option<PathBuf>, json: bool) -> Result<bool> {
     let report = Report {
         skills: rows,
         conflicts,
+        conflict_measure: CONFLICT_MEASURE,
+        conflict_threshold,
         next_steps,
     };
 
@@ -168,8 +181,9 @@ fn next_steps(rows: &[Row], conflicts: &[ConflictRow], parsed: &[(usize, Skill)]
 
     if let Some(c) = conflicts.first() {
         let dir = skill_dir(&c.a);
+        let prompt = c.prompt.as_deref().unwrap_or("<a prompt meant for it>");
         steps.push(format!(
-            "Separate overlapping skills: pruf why-not {dir} \"<a prompt meant for it>\" --all"
+            "Separate overlapping skills: pruf why-not {dir} \"{prompt}\" --all"
         ));
     } else if let Some((i, skill)) = parsed.first() {
         let example = skill
@@ -258,15 +272,22 @@ fn print_report(report: &Report) {
         println!("\n{BOLD}Skills competing for the same prompts{RESET}");
         for c in &report.conflicts {
             println!(
-                "  {YELLOW}{}{RESET}  {DIM}<->{RESET}  {YELLOW}{}{RESET}  {DIM}overlap {:.2}{RESET}",
+                "  {YELLOW}{}{RESET}  {DIM}<->{RESET}  {YELLOW}{}{RESET}  {DIM}keyword overlap {:.2}{RESET}",
                 skill_dir(&c.a),
                 skill_dir(&c.b),
                 c.overlap
             );
+            if let Some(p) = &c.prompt {
+                println!("    {DIM}both match{RESET} \"{p}\"");
+            }
         }
         println!(
-            "  {DIM}The agent may load the wrong one. Say when to use each one instead of the other,\n  \
-             but keep the words users type for both (check each with why-not --all).{RESET}"
+            "  {DIM}Keyword overlap: the share of one skill's key words (name and description) the\n  \
+             other also uses, reported at {:.2} or more (--conflict-threshold). It measures wording,\n  \
+             not meaning: skills meant to work together share words too. If they compete, say when\n  \
+             to use each one instead of the other, but keep the words users type for both (check\n  \
+             each with why-not --all).{RESET}",
+            report.conflict_threshold
         );
     }
 

@@ -14,9 +14,12 @@ pruf skills health check · 5 skills
   WARN   pdf-tables         70      10  W007 Description doesn't say when to use it (add "Use when ...")
 
 Skills competing for the same prompts
-  .claude/skills/commit-helper  <->  .claude/skills/git-commit  overlap 0.51
-  The agent may load the wrong one. Say when to use each one instead of the other,
-  but keep the words users type for both (check each with why-not --all).
+  .claude/skills/commit-helper  <->  .claude/skills/git-commit  keyword overlap 0.75
+  Keyword overlap: the share of one skill's key words (name and description) the
+  other also uses, reported at 0.35 or more (--conflict-threshold). It measures wording,
+  not meaning: skills meant to work together share words too. If they compete, say when
+  to use each one instead of the other, but keep the words users type for both (check
+  each with why-not --all).
 
   2 passing  2 with warnings  1 failing  1 conflict
 

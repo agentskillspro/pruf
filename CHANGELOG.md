@@ -14,6 +14,13 @@ All notable changes to pruf are documented here. The format follows
   now separates what works today from what needs the first release (#43).
 
 ### Changed
+- `doctor` and `why-not --all` now share one measure, keyword overlap
+  (stemmed key words, as `why-not` already used), instead of `doctor` using
+  a TF-IDF cosine of the descriptions. `doctor` also reports two skills that
+  both match one of either skill's example prompts (triggers or quoted
+  examples), the same test `why-not --all` applies, and names that prompt.
+  Output and JSON say the measure (`conflict_measure: "keyword_overlap"`).
+  The cut-off defaults to 0.35 and is set with `--conflict-threshold` (#40).
 - E005 (no frontmatter) and the invalid-YAML parse error still fail, but now
   say that Claude Code and Codex may still load the skill, and what goes
   wrong anyway. The README explains why pruf fails a skill with no
