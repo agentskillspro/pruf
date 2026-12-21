@@ -14,14 +14,21 @@ inputs:
   threshold:
     description: Minimum quality score (0-100) for a skill to pass.
     default: "70"
-  # The default is the pruf release this copy of the action shipped with, so
-  # pinning the action (@v0.1.0, @<sha>) also pins the CLI it runs. Release
-  # preflight fails if it differs from the crate version being tagged.
+  install:
+    description: >
+      How to get pruf. "source" (default) builds it with cargo from this
+      action's own files, so pinning the action (@main, @<sha>, a tag) pins
+      the checks; the binary is cached per runner OS and source hash. Needs
+      cargo on the runner (GitHub-hosted runners have it). "npm" runs the
+      npm package at `version` with npx instead; that only works once pruf is
+      published to npm.
+    default: "source"
+  # Release preflight fails if this differs from the crate version being
+  # tagged, so an action release names the CLI release it shipped with.
   version:
     description: >
-      pruf version from npm. Defaults to the version released with this
-      action; "latest" for the newest on npm, or "source" to build this
-      checkout of the action with cargo.
+      pruf version from npm, used only with install "npm". Defaults to the
+      version released with this action; "latest" for the newest on npm.
     default: "0.1.0"
   allow-empty:
     description: Pass when no SKILL.md files are found under path (by default that fails the job).
@@ -41,17 +48,57 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Locate pruf source
+      id: src
+      if: inputs.install != 'npm'
+      shell: bash
+      run: |
+        # Hash this action's Rust sources so the cached binary matches them
+        # whichever ref (branch, tag, SHA or ./) the workflow uses.
+        if command -v sha256sum >/dev/null; then sum() { sha256sum; }; else sum() { shasum -a 256; }; fi
+        hash=$(cd "$GITHUB_ACTION_PATH" &&
+          find crates Cargo.toml Cargo.lock -path '*/target' -prune -o -type f \
+            \( -name '*.rs' -o -name Cargo.toml -o -name Cargo.lock \) -print |
+          LC_ALL=C sort | while IFS= read -r f; do printf '%s ' "$f"; sum < "$f"; done | sum | cut -c1-16)
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+        echo "dir=${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}/pruf-action/$hash" >> "$GITHUB_OUTPUT"
+
+    - name: Restore cached pruf
+      if: steps.src.outputs.hash != ''
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.src.outputs.dir }}
+        key: pruf-action-${{ runner.os }}-${{ runner.arch }}-${{ steps.src.outputs.hash }}
+
     - name: Install pruf
       shell: bash
       env:
+        INSTALL: ${{ inputs.install }}
         VERSION: ${{ inputs.version }}
+        DIR: ${{ steps.src.outputs.dir }}
       run: |
-        if [ "$VERSION" = "source" ]; then
-          cargo build --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --bin pruf
-          echo "PRUF_CMD=$GITHUB_ACTION_PATH/target/release/pruf" >> "$GITHUB_ENV"
-        else
+        case "$INSTALL" in
+          source|npm) ;;
+          *) echo "::error::install must be source or npm, not '$INSTALL'"; exit 1 ;;
+        esac
+        if [ "$INSTALL" = "npm" ]; then
           echo "PRUF_CMD=npx -y @agentskillspro/pruf@$VERSION" >> "$GITHUB_ENV"
+          exit 0
         fi
+        exe=""
+        if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+        bin="$DIR/pruf$exe"
+        if [ ! -x "$bin" ]; then
+          if ! command -v cargo >/dev/null; then
+            echo "::error::install: source needs cargo (Rust 1.88+) on the runner. Install Rust first (e.g. dtolnay/rust-toolchain), or use install: npm once pruf is published there."
+            exit 1
+          fi
+          cargo build --release --locked --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" -p pruf --bin pruf
+          mkdir -p "$DIR"
+          cp "$GITHUB_ACTION_PATH/target/release/pruf$exe" "$bin"
+        fi
+        "$bin" --version
+        echo "PRUF_CMD=$bin" >> "$GITHUB_ENV"
 
     - name: Check skills
       id: check
@@ -63,7 +110,9 @@ runs:
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         PRUF_API_KEY: ${{ inputs.api-key }}
       run: |
-        summary="$(mktemp "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX.md")"
+        # A directory, because macOS mktemp only fills in a template's
+        # trailing X's: "pruf-summary-XXXXXX.md" was the same file every run.
+        summary="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX")/summary.md"
         echo "summary=$summary" >> "$GITHUB_OUTPUT"
         args=(ci "$INPUT_PATH" --format github --threshold "$THRESHOLD" --summary "$summary")
         if [ "$CLOUD" = "true" ]; then

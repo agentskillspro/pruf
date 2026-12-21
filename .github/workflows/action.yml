@@ -1,7 +1,8 @@
 name: Action
 
-# Runs the repository's own GitHub Action (built from source) against the
-# fixture skills, which include a skill that must fail.
+# Runs the repository's own GitHub Action, with its defaults (pruf built from
+# the action's own source), against the fixture skills, which include a skill
+# that must fail.
 
 on:
   push:
@@ -10,18 +11,22 @@ on:
 
 jobs:
   self-test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # No Rust setup on purpose: GitHub-hosted runners ship cargo, and the
+      # action must work with what a user's workflow has.
 
       - name: Passing skills pass
+        id: passing
         uses: ./
         with:
           path: crates/pruf-cli/tests/fixtures/project/.claude/skills/code-review
           threshold: "90"
-          version: source
 
       - name: A broken skill fails the job
         id: broken
@@ -29,7 +34,6 @@ jobs:
         uses: ./
         with:
           path: crates/pruf-cli/tests/fixtures/project
-          version: source
 
       - name: Check the outcomes
         env:
@@ -38,3 +42,17 @@ jobs:
         run: |
           test "$OUTCOME" = "failure" || { echo "::error::expected the broken fixture to fail"; exit 1; }
           grep -q "pruf: 4 of 5 skills pass" "$SUMMARY" || { echo "::error::summary missing"; cat "$SUMMARY"; exit 1; }
+
+      - name: An unknown install value is an error
+        id: bad-install
+        continue-on-error: true
+        uses: ./
+        with:
+          path: crates/pruf-cli/tests/fixtures/project/.claude/skills/code-review
+          install: brew
+
+      - name: Check the unknown install value failed
+        env:
+          OUTCOME: ${{ steps.bad-install.outcome }}
+        run: |
+          test "$OUTCOME" = "failure" || { echo "::error::install brew should fail"; exit 1; }

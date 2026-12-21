@@ -5,10 +5,11 @@
 [![CI](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml/badge.svg)](https://github.com/agentskillspro/pruf/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Run it in any project. No install, no account, no network:
+Run it in any project. No account, no network:
 
 ```sh
-npx @agentskillspro/pruf
+cargo install --locked --git https://github.com/agentskillspro/pruf pruf
+pruf
 ```
 
 ![pruf checking every skill in a project: a table of skills with pass, warn and fail status, two skills competing for the same prompts, and suggested next commands](https://raw.githubusercontent.com/agentskillspro/pruf/main/.github/assets/doctor.png)
@@ -25,15 +26,23 @@ It ends with the next command to run.
 
 ## Install
 
-> **Not published yet.** 0.1.0 has not been tagged, so the npm, Cargo, Scoop,
-> winget, AUR, install.sh and Docker commands below (and the `@v0` Action) will
-> work once it is released ([#12](https://github.com/agentskillspro/pruf/issues/12)).
-> Until then, use `brew install agentskillspro/tap/pruf` (builds from source) or
-> `cargo install --locked --git https://github.com/agentskillspro/pruf pruf`.
+**Works today** (0.1.0 is not published yet, see
+[#12](https://github.com/agentskillspro/pruf/issues/12)):
+
+```sh
+# Build from source (Rust 1.88+), current main
+cargo install --locked --git https://github.com/agentskillspro/pruf pruf
+# macOS, Linux: Homebrew builds a source snapshot of main from 10 Dec 2026
+brew install agentskillspro/tap/pruf
+```
+
+The GitHub Action (below) also works today: it builds pruf from its own
+source.
+
+**After the first release** (none of these resolve yet):
 
 ```sh
 npx @agentskillspro/pruf                    # run without installing (Node 18+)
-brew install agentskillspro/tap/pruf        # macOS, Linux
 scoop install agentskillspro/pruf           # Windows, after: scoop bucket add agentskillspro https://github.com/agentskillspro/scoop-bucket
 winget install AgentSkillsPro.pruf          # Windows
 cargo binstall pruf                         # prebuilt binary via cargo-binstall
@@ -43,8 +52,8 @@ curl -fsSL https://github.com/agentskillspro/pruf/releases/latest/download/insta
 docker run --rm -v "$PWD:/work" ghcr.io/agentskillspro/pruf
 ```
 
-Prebuilt binaries for Linux (static, x86_64 and arm64), macOS (Intel and
-Apple Silicon) and Windows are on the
+After the first release, prebuilt binaries for Linux (static, x86_64 and
+arm64), macOS (Intel and Apple Silicon) and Windows will be on the
 [releases page](https://github.com/agentskillspro/pruf/releases), each with a
 sha256.
 
@@ -126,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: agentskillspro/pruf@v0
+      - uses: agentskillspro/pruf@main   # or a commit SHA; @v0 after the first release
         with:
           threshold: 80
 ```
@@ -134,10 +143,13 @@ jobs:
 Problems show up as annotations on the pull request's diff, the job summary
 gets a table of every skill, and the job fails when a skill fails a check or
 scores below the threshold. It also fails when it finds no skills at all, so a
-wrong `path` can't pass silently (`allow-empty: true` turns that off). Each
-release of the action runs the matching pruf release, so pinning the action
-pins the checks. Other CI systems:
-`npx -y @agentskillspro/pruf ci . --threshold 80`. See
+wrong `path` can't pass silently (`allow-empty: true` turns that off). The
+action builds pruf with cargo from its own source (GitHub-hosted runners have
+cargo; the first run takes a few minutes, later runs reuse a cached binary),
+so pinning the action pins the checks. `install: npm` runs the npm package
+instead, once pruf is published there. Other CI systems:
+`cargo install --locked --git https://github.com/agentskillspro/pruf pruf`, then
+`pruf ci . --threshold 80`. See
 [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
 
 ### "Run it where there's no Node or Rust, or no internet"
@@ -146,7 +158,7 @@ pins the checks. Other CI systems:
 docker run --rm -v "$PWD:/work" ghcr.io/agentskillspro/pruf ci . --threshold 80
 ```
 
-A small (about 30 MB) image with the static binary. Checking, `why-not` and CI never touch
+After the first release: a small (about 30 MB) image with the static binary. Checking, `why-not` and CI never touch
 the network, so it works air-gapped; `trace` and `bench` use whichever Claude
 Code install and model endpoint you point them at.
 
@@ -176,7 +188,7 @@ skill.
 ### "Let my agent check and fix its own skills"
 
 ```sh
-npx @agentskillspro/pruf init     # teach Claude Code and Codex to use pruf
+pruf init     # teach Claude Code and Codex to use pruf
 ```
 
 That installs pruf's skill in `.claude/skills/pruf` and `.agents/skills/pruf`
@@ -192,8 +204,8 @@ skill already covers.
 As an MCP server:
 
 ```sh
-claude mcp add pruf -- npx -y @agentskillspro/pruf mcp
-codex mcp add pruf -- npx -y @agentskillspro/pruf mcp
+claude mcp add pruf -- pruf mcp
+codex mcp add pruf -- pruf mcp
 ```
 
 This adds the `skill_audit`, `skill_diagnose`, `skill_trace` and
