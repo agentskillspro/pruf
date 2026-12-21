@@ -14,6 +14,10 @@ All notable changes to pruf are documented here. The format follows
   examples), the same test `why-not --all` applies, and names that prompt.
   Output and JSON say the measure (`conflict_measure: "keyword_overlap"`).
   The cut-off defaults to 0.35 and is set with `--conflict-threshold` (#40).
+- E005 (no frontmatter) and the invalid-YAML parse error still fail, but now
+  say that Claude Code and Codex may still load the skill, and what goes
+  wrong anyway. The README explains why pruf fails a skill with no
+  frontmatter while skillsdbg's `check` only warns (#41).
 - W005 (very long line) no longer fires on prose: a paragraph, list item or
   quote written on one line. It still fires on long code lines, table rows,
   headings and lines with a word over 80 characters (a URL or hash) (#42).
