@@ -11,6 +11,9 @@ All notable changes to pruf are documented here. The format follows
   say that Claude Code and Codex may still load the skill, and what goes
   wrong anyway. The README explains why pruf fails a skill with no
   frontmatter while skillsdbg's `check` only warns (#41).
+- W005 (very long line) no longer fires on prose: a paragraph, list item or
+  quote written on one line. It still fires on long code lines, table rows,
+  headings and lines with a word over 80 characters (a URL or hash) (#42).
 
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
