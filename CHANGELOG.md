@@ -6,6 +6,12 @@ All notable changes to pruf are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- E005 (no frontmatter) and the invalid-YAML parse error still fail, but now
+  say that Claude Code and Codex may still load the skill, and what goes
+  wrong anyway. The README explains why pruf fails a skill with no
+  frontmatter while skillsdbg's `check` only warns (#41).
+
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
 [![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)

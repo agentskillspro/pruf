@@ -124,7 +124,11 @@ pub fn lint_skill(skill: &Skill, config: &LintConfig) -> LintResult {
     if !skill.frontmatter.present {
         errors.push(LintError {
             code: "E005".to_string(),
-            message: "No YAML frontmatter (required by the Agent Skills spec)".to_string(),
+            message: "No YAML frontmatter (required by the Agent Skills spec). Claude Code and \
+                      Codex may still load this skill, named after its folder, but agents \
+                      that follow the spec skip it and none can read a description to match \
+                      prompts against"
+                .to_string(),
             line: Some(1),
             fix: None,
         });
@@ -1003,6 +1007,13 @@ This is a valid skill with a reasonable description."#;
         assert!(!r.valid);
         assert!(codes(&r).contains(&"E005"));
         assert!(codes(&r).contains(&"E002"), "body text isn't a description");
+        let e005 = r.errors.iter().find(|e| e.code == "E005").unwrap();
+        assert!(
+            e005.message
+                .contains("Claude Code and Codex may still load this skill"),
+            "{}",
+            e005.message
+        );
     }
 
     #[test]
