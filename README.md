@@ -73,9 +73,21 @@ the prompt, run `pruf trace` (below).
 
 ### "Are my skills fighting each other?"
 
-`pruf` (or `pruf doctor`) lists pairs of skills whose descriptions overlap
-enough that Claude may load the wrong one. Make each description name a
-distinct task, then run it again.
+`pruf` (or `pruf doctor`) lists pairs of skills that Claude may confuse:
+
+- pairs whose names and descriptions share many key words: the share of one
+  skill's key words the other also uses (keyword overlap, the same measure
+  `why-not` uses), reported at 0.35 or more;
+- pairs that both match one of either skill's example prompts (its
+  `triggers`, or a quoted example in its description), exactly as
+  `pruf why-not <skill> "<prompt>" --all` would report.
+
+Keyword overlap measures wording, not meaning, so skills meant to work
+together (say, one that writes a model card and one that reviews it) can be
+listed too. Set the cut-off with `pruf doctor --conflict-threshold 0.5`
+(0 to 1; higher lists fewer pairs). Conflicts never make `doctor` fail. If two
+skills do compete, make each description name a distinct task, then run it
+again.
 
 ### "Is it a valid skill?"
 

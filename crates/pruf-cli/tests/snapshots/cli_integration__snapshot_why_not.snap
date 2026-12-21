@@ -7,7 +7,7 @@ exit: Some(0)
 ~ code-review might not fire: the match is weak
   Prompt:  "save my changes"
   Skill:   .claude/skills/code-review/SKILL.md
-  Overlap: 0.50 (1 of 2 key words; pruf's match threshold 0.60)  description_mismatch
+  Overlap: 0.50 (keyword overlap: 1 of 2 key words; pruf's match threshold 0.60)  description_mismatch
   Missing: save
 
 Why

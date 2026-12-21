@@ -6,6 +6,15 @@ All notable changes to pruf are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `doctor` and `why-not --all` now share one measure, keyword overlap
+  (stemmed key words, as `why-not` already used), instead of `doctor` using
+  a TF-IDF cosine of the descriptions. `doctor` also reports two skills that
+  both match one of either skill's example prompts (triggers or quoted
+  examples), the same test `why-not --all` applies, and names that prompt.
+  Output and JSON say the measure (`conflict_measure: "keyword_overlap"`).
+  The cut-off defaults to 0.35 and is set with `--conflict-threshold` (#40).
+
 <!-- Release checklist: after the first crates.io/npm publish, restore the version badges in README.md:
 [![crates.io](https://img.shields.io/crates/v/pruf.svg)](https://crates.io/crates/pruf)
 [![npm](https://img.shields.io/npm/v/@agentskillspro/pruf.svg)](https://www.npmjs.com/package/@agentskillspro/pruf)

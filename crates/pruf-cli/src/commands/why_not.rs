@@ -113,7 +113,7 @@ fn print_diagnosis(
     };
     let total = result.matched_terms.len() + result.missing_terms.len();
     println!(
-        "  Overlap: {overlap_color}{score:.2}\x1b[0m ({} of {total} key words; pruf's match threshold {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
+        "  Overlap: {overlap_color}{score:.2}\x1b[0m (keyword overlap: {} of {total} key words; pruf's match threshold {OVERLAP_THRESHOLD:.2})  \x1b[2m{}\x1b[0m",
         result.matched_terms.len(),
         failure_mode_name(result.failure_mode)
     );
