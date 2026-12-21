@@ -110,7 +110,9 @@ runs:
         ALLOW_EMPTY: ${{ inputs.allow-empty }}
         PRUF_API_KEY: ${{ inputs.api-key }}
       run: |
-        summary="$(mktemp "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX.md")"
+        # A directory, because macOS mktemp only fills in a template's
+        # trailing X's: "pruf-summary-XXXXXX.md" was the same file every run.
+        summary="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pruf-summary-XXXXXX")/summary.md"
         echo "summary=$summary" >> "$GITHUB_OUTPUT"
         args=(ci "$INPUT_PATH" --format github --threshold "$THRESHOLD" --summary "$summary")
         if [ "$CLOUD" = "true" ]; then
