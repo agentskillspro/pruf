@@ -92,6 +92,15 @@ own quality checks, and each message says which is which:
 - the description is at most 1,024 characters, has no XML, and says *when* to use the skill;
 - the body is under about 5k tokens.
 
+Claude Code and Codex are more forgiving than the spec: they may still load a
+skill with no frontmatter (named after its folder) or with frontmatter that
+isn't valid YAML. pruf still fails both, because agents that follow the spec
+skip such a skill and no agent can rely on its description, and the message
+says so. [skillsdbg](https://github.com/agentskillspro/skillsdbg)'s `check`
+describes what Claude Code does with the file, so it rates missing frontmatter
+as a warning (`no-frontmatter`); pruf gates CI on the spec, so it keeps it an
+error (E005). Both treat invalid YAML as an error.
+
 There are 17 rules in total; see [what each code means](https://pruf.agentskillspro.com/lint/).
 
 ### "Stop broken skills reaching main"
