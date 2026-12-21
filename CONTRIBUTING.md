@@ -43,8 +43,10 @@ pre-release and container image only. Re-running a release is safe.
 
 1. Bump `version` in the root `Cargo.toml` and `inputs.version.default` in
    `action.yml` to the same version (release preflight fails if they differ).
-2. Move the Unreleased notes under the new version in `CHANGELOG.md`; that
-   section becomes the GitHub Release notes.
+2. Move the Unreleased notes under a new `## [X.Y.Z] - YYYY-MM-DD` heading
+   in `CHANGELOG.md`; that section becomes the GitHub Release notes, followed
+   by GitHub's generated list of pull requests and contributors. Without that
+   section the release preflight fails and nothing is published.
 3. Dry run: run the **Release** workflow by hand (Actions, Release, Run
    workflow, on `main`). It builds and smoke-tests every binary and npm
    package and renders and validates every package manifest (download the
