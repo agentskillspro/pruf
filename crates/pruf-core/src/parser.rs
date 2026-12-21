@@ -139,8 +139,13 @@ fn parse_frontmatter(content: &str) -> Result<Split> {
     let (markdown, skipped) = trim_counting_lines(&content[offset..]);
     let body_line_offset = line_no + skipped;
 
-    let docs = yaml_rust2::YamlLoader::load_from_str(&yaml)
-        .map_err(|e| PrufError::YamlParse(e.to_string()))?;
+    let docs = yaml_rust2::YamlLoader::load_from_str(&yaml).map_err(|e| {
+        PrufError::YamlParse(format!(
+            "{e}. Claude Code and Codex may still load this skill, but its name and \
+                 description may not be read as written, and agents with a strict YAML parser \
+                 skip it. Quote values that contain `: `, `[` or `#`"
+        ))
+    })?;
     let metadata = match docs.first() {
         Some(doc) => parse_metadata(doc)?,
         None => SkillMetadata::default(),
@@ -501,6 +506,19 @@ Some content without a heading."#;
         let content = "---\ntriggers:\n  - test\n---\nSome content without any name.";
         let result = parse_skill(content);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn invalid_yaml_says_hosts_may_still_load_it() {
+        let err =
+            parse_skill("---\nname: x\ndescription: Run [env] [region]: deploy: now\n---\n# X\n")
+                .unwrap_err()
+                .to_string();
+        assert!(err.starts_with("Invalid YAML frontmatter: "), "{err}");
+        assert!(
+            err.contains("Claude Code and Codex may still load this skill"),
+            "{err}"
+        );
     }
 
     #[test]
