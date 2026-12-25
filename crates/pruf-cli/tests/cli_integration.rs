@@ -393,6 +393,31 @@ fn ci_fails_below_threshold() {
 }
 
 #[test]
+fn ci_gitlab_emits_only_findings_and_keeps_the_gate_exit_code() {
+    let p = Project::with_only(&["code-review"]);
+    p.pruf()
+        .args(["ci", ".", "--format", "gitlab"])
+        .assert()
+        .success()
+        .stdout("[]\n");
+
+    p.add_skill("broken", "---\nname: [\n---\n");
+    let failed = p
+        .pruf()
+        .args(["ci", ".claude/skills", "--format", "gitlab"])
+        .assert()
+        .code(1);
+    let findings: Vec<serde_json::Value> =
+        serde_json::from_slice(&failed.get_output().stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        findings[0]["location"]["path"],
+        ".claude/skills/broken/SKILL.md"
+    );
+    assert_eq!(findings[0]["severity"], "blocker");
+}
+
+#[test]
 fn ci_github_format_emits_annotations() {
     let p = Project::new();
     p.pruf()

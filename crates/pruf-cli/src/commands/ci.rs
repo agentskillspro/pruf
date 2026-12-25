@@ -1,5 +1,7 @@
 //! CI command
 
+mod gitlab;
+
 use anstream::{print, println};
 use anyhow::{Context, Result};
 use pruf_core::LintConfig;
@@ -18,6 +20,8 @@ pub enum Format {
     Text,
     /// GitHub Actions workflow commands (annotations on the PR)
     Github,
+    /// GitLab Code Quality report (JSON array)
+    Gitlab,
     /// One JSON object: {passed, threshold, skills: [...], summary, problems, notes}
     Json,
 }
@@ -117,6 +121,9 @@ pub async fn run(o: Options) -> Result<bool> {
                 problems: scan.problems.clone(),
                 notes,
             })?;
+        }
+        if o.format == Format::Gitlab {
+            println!("[]");
         }
         return Ok(passed);
     }
@@ -237,6 +244,8 @@ pub async fn run(o: Options) -> Result<bool> {
             };
             if github_fmt {
                 annotate(level, None, "pruf smoke test", &msg);
+            } else if o.format == Format::Gitlab {
+                anstream::eprintln!("{msg}");
             } else if !text {
                 notes.push(msg);
             } else if level == "error" {
@@ -320,6 +329,13 @@ pub async fn run(o: Options) -> Result<bool> {
         write_summary(file, &rows, o.threshold, &scan.problems)?;
     }
 
+    if o.format == Format::Gitlab {
+        print_json(&gitlab::local(
+            &reports,
+            o.threshold,
+            &gitlab::root(&o.path)?,
+        ))?;
+    }
     if o.format == Format::Json {
         let summary = JsonSummary::of(
             rows.iter().map(|r| r.passed),
@@ -369,6 +385,7 @@ fn report_scan_problems(scan: &discover::Scan, format: Format) -> bool {
         match format {
             Format::Github => annotate("error", None, "pruf incomplete scan", &msg),
             Format::Text => println!("\x1b[31mERROR\x1b[0m {msg}"),
+            Format::Gitlab => anstream::eprintln!("{msg}"),
             // Listed under `problems`.
             Format::Json => {}
         }
@@ -384,7 +401,7 @@ fn report_empty(o: &Options, notes: &mut Vec<String>) -> bool {
         match o.format {
             Format::Text => println!("{msg}"),
             Format::Json => notes.push(msg),
-            Format::Github => {}
+            Format::Github | Format::Gitlab => {}
         }
         return true;
     }
@@ -395,6 +412,7 @@ fn report_empty(o: &Options, notes: &mut Vec<String>) -> bool {
     );
     match o.format {
         Format::Github => annotate("error", None, "pruf", &msg),
+        Format::Gitlab => anstream::eprintln!("{msg}"),
         Format::Text => println!("\x1b[31mFAIL\x1b[0m {msg}"),
         Format::Json => notes.push(msg),
     }
@@ -653,6 +671,9 @@ async fn run_cloud(o: &Options) -> Result<bool> {
                 "notes": notes,
             }))?;
         }
+        if o.format == Format::Gitlab {
+            println!("[]");
+        }
         return Ok(passed);
     }
     let mut job_id = None;
@@ -858,6 +879,13 @@ async fn run_cloud(o: &Options) -> Result<bool> {
             })
             .collect();
         write_summary(file, &rows, o.threshold, &scan.problems)?;
+    }
+    if o.format == Format::Gitlab {
+        print_json(&gitlab::cloud(
+            &results,
+            o.threshold,
+            &gitlab::root(&o.path)?,
+        ))?;
     }
     if o.format == Format::Json {
         let summary = JsonSummary::of(
