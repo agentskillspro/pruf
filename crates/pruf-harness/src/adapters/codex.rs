@@ -166,3 +166,72 @@ impl Harness for CodexHarness {
         ])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CodexHarness;
+
+    #[test]
+    fn reads_total_tokens_from_usage() {
+        let line = r#"{"usage":{"total_tokens":42}}"#;
+        assert_eq!(CodexHarness::parse_tokens(line), 42);
+    }
+
+    #[test]
+    fn takes_the_first_valid_total_across_lines() {
+        let output = r#"starting up
+{"message":"ready"}
+{"usage":{"total_tokens":"unknown"}}
+{"usage":{"total_tokens":17}}
+{"usage":{"total_tokens":29}}"#;
+        assert_eq!(CodexHarness::parse_tokens(output), 17);
+    }
+
+    #[test]
+    fn a_zero_total_is_a_valid_count() {
+        let output = r#"{"usage":{"total_tokens":0}}
+{"usage":{"total_tokens":7}}"#;
+        assert_eq!(CodexHarness::parse_tokens(output), 0);
+    }
+
+    #[test]
+    fn returns_zero_without_a_numeric_total() {
+        for output in [
+            "plain text",
+            r#"{"usage":{}}"#,
+            r#"{"usage":{"total_tokens":"42"}}"#,
+        ] {
+            assert_eq!(CodexHarness::parse_tokens(output), 0, "{output}");
+        }
+    }
+
+    #[test]
+    fn extracts_each_response_field() {
+        for line in [
+            r#"{"message":"hello"}"#,
+            r#"{"content":"hello"}"#,
+            r#"{"response":"hello"}"#,
+        ] {
+            assert_eq!(CodexHarness::parse_response(line), "hello", "{line}");
+        }
+    }
+
+    #[test]
+    fn joins_response_lines_in_order_and_skips_unrelated_output() {
+        let output = r#"{"message":"first"}
+diagnostic text
+{"usage":{"total_tokens":12}}
+{"content":"second"}
+{"response":"third"}"#;
+        assert_eq!(CodexHarness::parse_response(output), "first\nsecond\nthird");
+    }
+
+    #[test]
+    fn trims_plain_text_without_losing_internal_whitespace() {
+        let output = "  first line\n  second line \n";
+        assert_eq!(
+            CodexHarness::parse_response(output),
+            "first line\n  second line"
+        );
+    }
+}
