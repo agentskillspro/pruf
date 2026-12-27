@@ -14,6 +14,24 @@ pub struct OpencodeHarness {
     config: HarnessConfig,
 }
 
+fn step_tokens(tokens: &serde_json::Value) -> Option<u64> {
+    if let Some(total) = tokens["total"].as_u64() {
+        return Some(total);
+    }
+
+    // Newer OpenCode events contain only the components of TokenUsage.total:
+    // https://github.com/anomalyco/opencode/blob/39d1e45910ff4208600bcd1ccac39a104b0ee893/packages/schema/src/token-usage.ts#L6-L18
+    let cache = &tokens["cache"];
+    Some(
+        tokens["input"]
+            .as_u64()?
+            .saturating_add(tokens["output"].as_u64()?)
+            .saturating_add(tokens["reasoning"].as_u64()?)
+            .saturating_add(cache["read"].as_u64()?)
+            .saturating_add(cache["write"].as_u64()?),
+    )
+}
+
 impl OpencodeHarness {
     pub fn new(config: HarnessConfig) -> Self {
         Self { config }
@@ -41,7 +59,7 @@ impl OpencodeHarness {
     /// - "step_finish" events contain token usage in part.tokens
     fn parse_json_output(&self, stdout: &str) -> (String, usize) {
         let mut response_parts = Vec::new();
-        let mut tokens = 0usize;
+        let mut tokens: Option<u64> = None;
 
         for line in stdout.lines() {
             let line = line.trim();
@@ -63,14 +81,10 @@ impl OpencodeHarness {
                         }
                     }
                     "step_finish" => {
-                        // Extract token usage from part.tokens.total
-                        if let Some(total) = v
-                            .get("part")
-                            .and_then(|p| p.get("tokens"))
-                            .and_then(|t| t.get("total"))
-                            .and_then(|t| t.as_u64())
-                        {
-                            tokens = total as usize;
+                        // Each finish-step reports that step's usage, not a running total.
+                        // https://github.com/anomalyco/opencode/blob/98325dcdc6a566de6b7ab42cc87af544bed3658d/packages/opencode/src/session/processor.ts#L267-L285
+                        if let Some(count) = step_tokens(&v["part"]["tokens"]) {
+                            tokens = Some(tokens.unwrap_or(0).saturating_add(count));
                         }
                     }
                     _ => {}
@@ -84,9 +98,10 @@ impl OpencodeHarness {
             response_parts.join("")
         };
 
-        if tokens == 0 {
-            tokens = text.len() / 4;
-        }
+        let tokens = match tokens {
+            Some(count) => usize::try_from(count).unwrap_or(usize::MAX),
+            None => text.len() / 4,
+        };
 
         (text, tokens)
     }
@@ -181,5 +196,64 @@ impl Harness for OpencodeHarness {
             "ollama-cloud/devstral-2:123b".to_string(),
             "ollama-cloud/mistral-large-3:675b".to_string(),
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(stream: &str) -> (String, usize) {
+        OpencodeHarness::new(HarnessConfig::default()).parse_json_output(stream)
+    }
+
+    #[test]
+    fn joins_text_and_skips_noise() {
+        let stream = r#"{"type":"text","part":{"text":"Hello "}}
+
+not JSON
+{"type":"step_start"}
+{"type":"text","part":{"text":"world"}}
+{"type":"step_finish","part":{"tokens":{"total":17}}}"#;
+        assert_eq!(parse(stream), ("Hello world".into(), 17));
+    }
+
+    #[test]
+    fn sums_step_totals() {
+        let stream = r#"{"type":"step_finish","part":{"tokens":{"total":12}}}
+{"type":"step_finish","part":{"tokens":{"total":7}}}"#;
+        assert_eq!(parse(stream).1, 19);
+    }
+
+    #[test]
+    fn counts_components_when_total_is_missing() {
+        let stream = r#"{"type":"text","part":{"text":"done"}}
+{"type":"step_finish","part":{"tokens":{"input":3,"output":5,"reasoning":7,"cache":{"read":11,"write":13}}}}"#;
+        assert_eq!(parse(stream).1, 39);
+    }
+
+    #[test]
+    fn explicit_zero_takes_precedence_over_components_and_estimate() {
+        let stream = r#"{"type":"text","part":{"text":"done"}}
+{"type":"step_finish","part":{"tokens":{"total":0,"input":1,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}}}"#;
+        assert_eq!(parse(stream).1, 0);
+    }
+
+    #[test]
+    fn estimates_from_text_bytes_without_usage() {
+        let stream = r#"{"type":"text","part":{"text":"مرحبا"}}"#;
+        assert_eq!(parse(stream), ("مرحبا".into(), 2));
+    }
+
+    #[test]
+    fn incomplete_usage_does_not_replace_an_estimate() {
+        let stream = r#"{"type":"text","part":{"text":"done"}}
+{"type":"step_finish","part":{"tokens":{"input":3,"output":5}}}"#;
+        assert_eq!(parse(stream).1, 1);
+    }
+
+    #[test]
+    fn falls_back_to_trimmed_output_without_text_events() {
+        assert_eq!(parse("  raw output\n"), ("raw output".into(), 2));
     }
 }
