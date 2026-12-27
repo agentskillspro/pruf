@@ -739,6 +739,38 @@ fn ci_json_with_nothing_found_explains_in_notes() {
 }
 
 #[test]
+fn bench_json_emits_one_error_when_nothing_was_measured() {
+    let p = Project::with_only(&["code-review"]);
+    fs::write(
+        p.path().join("prompts.txt"),
+        "first prompt\nsecond prompt\n",
+    )
+    .unwrap();
+    let out = p
+        .pruf()
+        .env("PRUF_CLAUDE_BIN", p.path().join("missing-agent"))
+        .args([
+            "bench",
+            ".claude/skills/code-review/SKILL.md",
+            "--prompts",
+            "prompts.txt",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let v = stdout_json(&out);
+    assert_eq!(v["error"]["kind"], "error");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing was measured")
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing was measured"));
+}
+
+#[test]
 fn json_errors_are_one_object_on_stdout() {
     let p = Project::new();
     let out = p

@@ -12,6 +12,8 @@ All notable changes to pruf are documented here. The format follows
   running `@agentskillspro/pruf@0.1.0` from npm, which is not published. The
   npm route is still there as `install: npm`. The README's Install section
   now separates what works today from what needs the first release (#43).
+- When no benchmark runs complete, `bench --json` now prints one error object
+  instead of a report followed by a second JSON document.
 
 ### Changed
 - `doctor` and `why-not --all` now share one measure, keyword overlap

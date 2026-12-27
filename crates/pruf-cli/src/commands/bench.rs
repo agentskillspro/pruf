@@ -231,15 +231,7 @@ pub async fn run(
     }
 
     let summary = Summary::of(&matrix);
-    if json {
-        let report = BenchReport {
-            skill: skill.name.clone(),
-            harness: harness_type.to_string(),
-            matrix: &matrix,
-            summary: &summary,
-        };
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
+    if !json {
         // Print summary grid if multiple models
         if model_list.len() > 1 {
             print_boundary_grid(&prompts, &model_list, &matrix);
@@ -336,6 +328,17 @@ pub async fn run(
                 reasons.join("; ")
             }
         );
+    }
+
+    // On failure the CLI prints the JSON error, so only emit a measured report.
+    if json {
+        let report = BenchReport {
+            skill: skill.name.clone(),
+            harness: harness_type.to_string(),
+            matrix: &matrix,
+            summary: &summary,
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
     }
 
     Ok(())
