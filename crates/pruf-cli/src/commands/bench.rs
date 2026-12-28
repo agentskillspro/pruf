@@ -203,7 +203,13 @@ pub async fn run(
             } else {
                 None
             };
-            let avg = |total: f64| (runs > 0).then(|| total / runs as f64);
+            let avg = |total: f64| {
+                if runs == 0 {
+                    None
+                } else {
+                    Some(total / runs as f64)
+                }
+            };
             let trigger_rate = avg(triggered_count as f64);
 
             let cell = CellResult {
