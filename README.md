@@ -152,6 +152,30 @@ instead, once pruf is published there. Other CI systems:
 `pruf ci . --threshold 80`. See
 [CI integration](https://pruf.agentskillspro.com/docs/ci-integration/).
 
+### GitLab CI
+
+To see findings in a merge request, run this job on the target branch and
+the merge request branch. GitLab compares the two
+[Code Quality reports](https://docs.gitlab.com/ci/testing/code_quality/).
+Keep the artifact even if the quality gate fails.
+
+```yaml
+pruf:
+  image: rust:1-bookworm
+  before_script:
+    - cargo install --locked --git https://github.com/agentskillspro/pruf pruf
+  script:
+    - pruf ci . --format gitlab > gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
+Run from the checkout root. Warnings appear as minor findings, lint errors
+as major, scores below the threshold as critical, and parse errors as blocker.
+A clean report is an empty array. The usual exit codes still apply.
+
 ### "Run it where there's no Node or Rust, or no internet"
 
 ```sh

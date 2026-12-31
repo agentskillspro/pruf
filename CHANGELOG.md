@@ -6,6 +6,9 @@ All notable changes to pruf are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `pruf ci --format gitlab` writes a GitLab Code Quality report for merge request widgets (#37).
+
 ### Fixed
 - The GitHub Action no longer fails by default: it builds pruf with cargo
   from the action's own source (cached per OS and source hash) instead of
