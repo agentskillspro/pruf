@@ -180,7 +180,7 @@ jobs:
             echo "::error::CHANGELOG.md has no '## [$VERSION]' section"
             exit 1
           fi
-      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           name: v${{ needs.preflight.outputs.version }}
           body_path: notes.md
@@ -490,7 +490,7 @@ jobs:
           curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v${{ needs.preflight.outputs.version }}/install.sh" \
             | PRUF_VERSION="${{ needs.preflight.outputs.version }}" PRUF_INSTALL_DIR="$HOME/bin" sh
           "$HOME/bin/pruf" --version
-      - uses: cargo-bins/cargo-binstall@a8aa84a8f4a289b17fcc3951fbdf11c1b5ccdb3c # main
+      - uses: cargo-bins/cargo-binstall@3802a8f563754ac0747c37578a4c7242d372a43e # main
       - name: cargo binstall (the release binary, not a compile)
         shell: bash
         run: |
