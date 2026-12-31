@@ -58,22 +58,22 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 dirs.workspace = true
 reqwest.workspace = true
-anstream = "0.6"
+anstream = "1.0"
 ignore = "0.4"
-sha2 = "0.10"
+sha2 = "0.11"
 tar = "0.4"
 tempfile.workspace = true
 thiserror.workspace = true
-zstd = "0.13"
+zstd = "0.14"
 fd-lock = "4"
 semver = "1"
 
 [dev-dependencies]
 wiremock = "0.6"
 tokio.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 tar = "0.4"
-zstd = "0.13"
+zstd = "0.14"
 insta = "1.41"
 serde_json.workspace = true
 assert_cmd.workspace = true
