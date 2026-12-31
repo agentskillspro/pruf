@@ -993,6 +993,40 @@ This is a valid skill with a reasonable description."#;
     }
 
     #[test]
+    fn test_lint_w008_token_boundaries() {
+        let default = LintConfig::default();
+        let custom = LintConfig {
+            max_tokens: 100,
+            ..LintConfig::default()
+        };
+        for (tokens, config, expected) in [
+            (5_000, &default, None),
+            (5_001, &default, Some("W008")),
+            (10_000, &default, Some("W008")),
+            (10_001, &default, Some("E001")),
+            (6_000, &custom, Some("E001")),
+        ] {
+            let skill = make_skill(
+                "test",
+                Some("Format code. Use when asked to format."),
+                None,
+                None,
+                vec![],
+                "content",
+                tokens,
+            );
+            let result = lint_skill(&skill, config);
+            let warning = result.warnings.iter().find(|w| w.code == "W008");
+            let error = result.errors.iter().any(|e| e.code == "E001");
+            assert_eq!(warning.is_some(), expected == Some("W008"), "{tokens}");
+            assert_eq!(error, expected == Some("E001"), "{tokens}");
+            if let Some(warning) = warning {
+                assert!(warning.fix.is_some(), "{tokens}");
+            }
+        }
+    }
+
+    #[test]
     fn test_lint_custom_max_tokens() {
         let skill = make_skill(
             "test",
