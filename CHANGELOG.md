@@ -7,6 +7,8 @@ All notable changes to pruf are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The OpenCode adapter now sums token usage across steps and reads component
+  counts when a step omits its total. A reported zero stays zero (#23).
 - The GitHub Action no longer fails by default: it builds pruf with cargo
   from the action's own source (cached per OS and source hash) instead of
   running `@agentskillspro/pruf@0.1.0` from npm, which is not published. The
