@@ -1,0 +1,247 @@
+[
+  {
+    "repo": "skills-corpus",
+    "revision": "1ac0b7067fd4196dcf651cea85e9c2dcd281e48f",
+    "path": "data/metadata.parquet",
+    "bytes": 2975338,
+    "sha256": "c6eaf905f803973a3b5c4b6f129c5f3105b1640940adc6a7902fc4a22be998b1"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/deepseek-v3-1-671b.parquet",
+    "bytes": 194006,
+    "sha256": "f7491b6a2a021735deb866dcfc36163c84f4b1f01cf7b05cc605ce228fd8dba2"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/deepseek-v3-2.parquet",
+    "bytes": 294320,
+    "sha256": "082e34a525be259623707987d80b92e77ab8d74e169abb85639474107fbdbc75"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/deepseek-v4-flash.parquet",
+    "bytes": 19726762,
+    "sha256": "cfc38a00fdd253d66a0388047c7159de40f28369fe19bc523a7567408b89d2d9"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/deepseek-v4-pro.parquet",
+    "bytes": 16874764,
+    "sha256": "e6d46525997b709b3309c19239d10226d47233bfcda99960ff28cd56251a6373"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/devstral-2-123b.parquet",
+    "bytes": 499988,
+    "sha256": "416ba390c5587f566454d5e1ec5f2330ae8929a59ec2e875d357a63e8c5ddd6e"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/devstral-small-2-24b.parquet",
+    "bytes": 530855,
+    "sha256": "bf9d7d76cc89fc3667e154522977942d5ee672b4be079147c9faa95470c240ec"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gemini-3-flash-preview.parquet",
+    "bytes": 292600,
+    "sha256": "82d4a8769de50d6db1dbc71bdb67563280f725cd9d2a6e3aa3254db75251e8f6"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gemma3-12b.parquet",
+    "bytes": 551682,
+    "sha256": "7b2476b5379a41f57f943b159d51da8223794297cc20a6d951d0954f8a736946"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gemma3-27b.parquet",
+    "bytes": 615636,
+    "sha256": "5254796b0a8173796e366d25812b8cd9e0af5fe953633ebaf4b19b78baa5f799"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gemma3-4b.parquet",
+    "bytes": 576248,
+    "sha256": "f2abb4b99a2cefab99e110518c66212cc5ca7ed9e66fdb1c141032a8e999d04c"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gemma4-31b.parquet",
+    "bytes": 32969735,
+    "sha256": "4e446b13bb4c2be99c19bdbbc5632e81e318a66c4e73d3919050a62ab0a7a72f"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/glm-4-7.parquet",
+    "bytes": 389332,
+    "sha256": "fa930a342e07d167149817bc4d5784837edf95232d6e572dd96a0db12ac7394b"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/glm-5-1.parquet",
+    "bytes": 12598514,
+    "sha256": "20c4ff2ca1dbdceec4527764d713674c349c2f8a00e41d135dbbae027bf02648"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/glm-5-2.parquet",
+    "bytes": 16309523,
+    "sha256": "204aa79c085768100534a3581d39520e4aba0f2b307d1f340bd40029f47d7ec1"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/glm-5.parquet",
+    "bytes": 262877,
+    "sha256": "766bb3bb975f0f7c0d081a10f39304f050da93ccf51ead31f70b276230c2d2a0"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gpt-oss-120b.parquet",
+    "bytes": 32654104,
+    "sha256": "41aa9a0ea8d855ff5ce0ca9816493a9992dfc1387cffee7afc3663fcaba2558b"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/gpt-oss-20b.parquet",
+    "bytes": 17602642,
+    "sha256": "66e444e03abe60209fb0d15a170914dd3d8978e74fb4dca9bb5eb708be88a677"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/kimi-k2-5.parquet",
+    "bytes": 5511705,
+    "sha256": "5d9ff7772d111dbf915d596a643cf2e8ebc18182cdc7e9f855f03b8e74bbb01d"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/kimi-k2-6.parquet",
+    "bytes": 7516400,
+    "sha256": "a7e8700cb213bc0a79117d9d5e90c4d1af28213e1c898032c93be69af05540f2"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/kimi-k2-7-code.parquet",
+    "bytes": 16111400,
+    "sha256": "2c55e1b149f708ad01a019a1bbb650a2e19964ceebf79999ccc89089937050ad"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/minimax-m2-1.parquet",
+    "bytes": 278652,
+    "sha256": "578791d57c1ac74580755198fcc12860ef587bca24fbc1a9cb69b408ca506d40"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/minimax-m2-5.parquet",
+    "bytes": 5727106,
+    "sha256": "9a727f4bd3456bd48b1593a1c14bb799efc1f097587853dddf6bed3a9f65dfb0"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/minimax-m2-7.parquet",
+    "bytes": 22296222,
+    "sha256": "1ea4b8c1a66d692d98c56d78395c8905f3a992b681d8b6a816cfcb8c2d4e2a02"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/minimax-m3.parquet",
+    "bytes": 16433782,
+    "sha256": "6ec34a9a520d9d17a8597e8779bc1825eeca762c78fb5d42ce749300e0792442"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/ministral-3-14b.parquet",
+    "bytes": 658422,
+    "sha256": "d4cf4fb2f4ace73e2b9488888499519210f28d9392e2c218624cffcb928b105a"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/ministral-3-3b.parquet",
+    "bytes": 534440,
+    "sha256": "c29778bb73ad5fec350e0238698d3c498abe3b5fe2408b82c77be4a955c9a05d"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/ministral-3-8b.parquet",
+    "bytes": 598311,
+    "sha256": "7ba5630194fbde64f241c5322bec1a11a04bf3b48d7eefed9e925c455a0dea4a"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/mistral-large-3-675b.parquet",
+    "bytes": 36680847,
+    "sha256": "5ac46b59d47f0e787ee80b21a615a2a709b5ef158c5e6129e6c06017f613b7cf"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/nemotron-3-nano-30b.parquet",
+    "bytes": 28160149,
+    "sha256": "47854404e5ae9e7b9568328b13d86f89d6a138f120e49b7cbb85381a9c12af34"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/nemotron-3-super.parquet",
+    "bytes": 21699823,
+    "sha256": "b8e040a04605934cbef408b8133916c24aa2c52a6b3be56ae816ebd9a46a4dbc"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/nemotron-3-ultra.parquet",
+    "bytes": 22438969,
+    "sha256": "d352e9868505425fc62b075844d65f2a97ac7ee9bc86ca34c181626579015df2"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/qwen3-5-397b.parquet",
+    "bytes": 24061145,
+    "sha256": "e4eedce62434377e1be6b6890e9f6ed201b45bfe1acfd416a958f0734067d745"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/qwen3-coder-480b.parquet",
+    "bytes": 411573,
+    "sha256": "fb7c7ee91e8e9a7f2c6f59d967141b464e414042366d3f33dfefb33de8655647"
+  },
+  {
+    "repo": "skill-eval-runs",
+    "revision": "9d78aa82fdcd48b51a4835911427ac988a0cec9a",
+    "path": "data/extended/qwen3-coder-next.parquet",
+    "bytes": 544966,
+    "sha256": "f7357546998223cd7e53fc5e0c6686dcc222b04f22b712da4b6e09aac0dad5a5"
+  }
+]
