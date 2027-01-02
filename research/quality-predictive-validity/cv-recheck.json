@@ -1,0 +1,50 @@
+{
+  "cv_by_repo": [
+    {
+      "base_brier": 0.1986255269746433,
+      "base_mse": 977.0852238721009,
+      "fold": 1,
+      "quality_brier": 0.19867180873529466,
+      "quality_mse": 977.3079218469463,
+      "test_cells": 52011,
+      "test_repos": 193
+    },
+    {
+      "base_brier": 0.17044111612711393,
+      "base_mse": 854.8873292646882,
+      "fold": 2,
+      "quality_brier": 0.17039604482676615,
+      "quality_mse": 854.6915958248877,
+      "test_cells": 52010,
+      "test_repos": 193
+    },
+    {
+      "base_brier": 0.20215338249829054,
+      "base_mse": 945.224635222136,
+      "fold": 3,
+      "quality_brier": 0.2021182017446966,
+      "quality_mse": 945.0613345138064,
+      "test_cells": 52010,
+      "test_repos": 193
+    },
+    {
+      "base_brier": 0.1877155623250799,
+      "base_mse": 854.498985662775,
+      "fold": 4,
+      "quality_brier": 0.1879038747385164,
+      "quality_mse": 855.2239123558929,
+      "test_cells": 51997,
+      "test_repos": 192
+    },
+    {
+      "base_brier": 0.19663972966391483,
+      "base_mse": 886.3431785687799,
+      "fold": 5,
+      "quality_brier": 0.19677109791151096,
+      "quality_mse": 887.3375612413927,
+      "test_cells": 52011,
+      "test_repos": 193
+    }
+  ],
+  "note": "Rerun of unchanged analyze.py with the same pinned inputs and pinned dependency versions, Python 3.12.16, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1; original fold losses retained in results.json."
+}

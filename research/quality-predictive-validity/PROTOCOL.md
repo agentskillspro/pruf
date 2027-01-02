@@ -45,3 +45,12 @@ nonrandom coverage, batch changes, possible stale metadata, and missing
 answers limit interpretation. Preprocessing and outcome definitions
 must be disclosed; changes made during analysis are labeled exploratory.
 Use no data redistribution beyond aggregate results.
+
+Post-review exploratory extension (2 January 2027, requested in PR #63):
+group the same eligible observations by canonical skill_id. Among skills
+with quality >=80, distinguish zero observed activations from at least one,
+report exact run-count coverage and distinct-model repetition, and tabulate
+each historical warning once per skill with missingness explicit. Aggregate
+only; no changes to original estimands or preregistration claim. The
+pinned release has no duplicate cells; the supplementary script rejects
+duplicates rather than conflating collapsed cells with actual run counts.

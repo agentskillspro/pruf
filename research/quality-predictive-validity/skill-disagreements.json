@@ -1,0 +1,263 @@
+{
+  "all_evaluated": {
+    "runs": 260039,
+    "skills": 15745
+  },
+  "by_exact_run_count": [
+    {
+      "high_quality_skills": 1,
+      "never_activated_runs": 2,
+      "never_activated_skills": 1,
+      "runs_per_skill": 2
+    },
+    {
+      "high_quality_skills": 1,
+      "never_activated_runs": 5,
+      "never_activated_skills": 1,
+      "runs_per_skill": 5
+    },
+    {
+      "high_quality_skills": 1,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 7
+    },
+    {
+      "high_quality_skills": 3,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 8
+    },
+    {
+      "high_quality_skills": 6,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 9
+    },
+    {
+      "high_quality_skills": 14,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 10
+    },
+    {
+      "high_quality_skills": 28,
+      "never_activated_runs": 11,
+      "never_activated_skills": 1,
+      "runs_per_skill": 11
+    },
+    {
+      "high_quality_skills": 100,
+      "never_activated_runs": 96,
+      "never_activated_skills": 8,
+      "runs_per_skill": 12
+    },
+    {
+      "high_quality_skills": 216,
+      "never_activated_runs": 221,
+      "never_activated_skills": 17,
+      "runs_per_skill": 13
+    },
+    {
+      "high_quality_skills": 558,
+      "never_activated_runs": 1162,
+      "never_activated_skills": 83,
+      "runs_per_skill": 14
+    },
+    {
+      "high_quality_skills": 1625,
+      "never_activated_runs": 5370,
+      "never_activated_skills": 358,
+      "runs_per_skill": 15
+    },
+    {
+      "high_quality_skills": 6379,
+      "never_activated_runs": 33728,
+      "never_activated_skills": 2108,
+      "runs_per_skill": 16
+    },
+    {
+      "high_quality_skills": 1635,
+      "never_activated_runs": 1547,
+      "never_activated_skills": 91,
+      "runs_per_skill": 17
+    },
+    {
+      "high_quality_skills": 3956,
+      "never_activated_runs": 6336,
+      "never_activated_skills": 352,
+      "runs_per_skill": 18
+    },
+    {
+      "high_quality_skills": 416,
+      "never_activated_runs": 95,
+      "never_activated_skills": 5,
+      "runs_per_skill": 19
+    },
+    {
+      "high_quality_skills": 202,
+      "never_activated_runs": 40,
+      "never_activated_skills": 2,
+      "runs_per_skill": 20
+    },
+    {
+      "high_quality_skills": 77,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 21
+    },
+    {
+      "high_quality_skills": 20,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 22
+    },
+    {
+      "high_quality_skills": 3,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 23
+    },
+    {
+      "high_quality_skills": 1,
+      "never_activated_runs": 0,
+      "never_activated_skills": 0,
+      "runs_per_skill": 25
+    }
+  ],
+  "by_run_count_bin": [
+    {
+      "max_runs": 1,
+      "min_runs": 1,
+      "never_activated_skills": 0,
+      "runs": 0,
+      "skills": 0
+    },
+    {
+      "max_runs": 4,
+      "min_runs": 2,
+      "never_activated_skills": 1,
+      "runs": 2,
+      "skills": 1
+    },
+    {
+      "max_runs": 9,
+      "min_runs": 5,
+      "never_activated_skills": 1,
+      "runs": 90,
+      "skills": 11
+    },
+    {
+      "max_runs": 19,
+      "min_runs": 10,
+      "never_activated_skills": 3023,
+      "runs": 245614,
+      "skills": 14927
+    },
+    {
+      "max_runs": null,
+      "min_runs": 20,
+      "never_activated_skills": 2,
+      "runs": 6191,
+      "skills": 303
+    }
+  ],
+  "high_quality": {
+    "runs": 251897,
+    "skills": 15242
+  },
+  "high_quality_ever_activated": {
+    "runs": 203284,
+    "skills": 12215
+  },
+  "high_quality_never_activated": {
+    "runs": 48613,
+    "skills": 3027
+  },
+  "high_quality_nonactivation_runs": 141241,
+  "never_activated_multiple_models": {
+    "runs": 48613,
+    "skills": 3027
+  },
+  "never_activated_multiple_runs": {
+    "runs": 48613,
+    "skills": 3027
+  },
+  "never_incomplete_warning_metadata": 0,
+  "never_warning_patterns": {
+    "(none)": 37,
+    "W001": 6,
+    "W001,W002": 66,
+    "W001,W002,W004": 7,
+    "W001,W002,W005": 135,
+    "W001,W002,W005,W006": 10,
+    "W001,W002,W006": 3,
+    "W001,W005": 13,
+    "W002": 1555,
+    "W002,W004": 9,
+    "W002,W004,W005": 9,
+    "W002,W005": 1024,
+    "W002,W005,W006": 53,
+    "W002,W006": 37,
+    "W004,W005": 1,
+    "W005": 55,
+    "W005,W006": 3,
+    "W006": 4
+  },
+  "warnings_by_skill": [
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 1040,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 240,
+      "warning": "W001"
+    },
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 10918,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 2908,
+      "warning": "W002"
+    },
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 0,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 0,
+      "warning": "W003"
+    },
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 123,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 26,
+      "warning": "W004"
+    },
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 5525,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 1303,
+      "warning": "W005"
+    },
+    {
+      "ever_known": 12215,
+      "ever_missing": 0,
+      "ever_present": 456,
+      "never_known": 3027,
+      "never_missing": 0,
+      "never_present": 110,
+      "warning": "W006"
+    }
+  ]
+}

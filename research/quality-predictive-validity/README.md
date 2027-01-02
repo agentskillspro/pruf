@@ -94,6 +94,52 @@ is 30.70% versus 32.20%. Batch and evaluation selection complicate a
 pooled interpretation. Thresholds 70 and 90 are provided as sensitivities,
 not optimized cutoffs.
 
+### 2a. Reviewer-requested unique-skill disagreement audit (2 January 2027)
+
+The 141,241 nonactivation count in Section 2 refers to individual observed
+runs, not unique skills. Grouping by canonical `skill_id` across **all**
+eligible model/batch observations yields **3,027 of 15,242 high-quality
+skills (19.86%) that never activated in any observed run**. These skills
+account for 48,613 runs, and every one was observed on at least two distinct
+models. The other 12,215 passing skills activated at least once; their
+203,284 observations include the remaining 92,628 nonactivation runs.
+There were no duplicated model/batch/skill cells in the pinned data, so
+the run counts equal the cell counts here.
+
+| Observed runs per skill | Quality ≥80 skills | Never activated |
+|---|---:|---:|
+| 1 | 0 | 0 |
+| 2–4 | 1 | 1 |
+| 5–9 | 11 | 1 |
+| 10–19 | 14,927 | 3,023 |
+| ≥20 | 303 | 2 |
+| **Total** | **15,242** | **3,027** |
+
+There were no singly observed high-quality skills; 3,025 of the 3,027
+never-activated skills had at least ten runs. Exact run-count denominators,
+the number of distinct models, and warning combinations are in
+[skill-disagreements.json](skill-disagreements.json).
+
+| Historical warning | Never activated (n=3,027) | Activated at least once (n=12,215) |
+|---|---:|---:|
+| W001 | 240 (7.93%) | 1,040 (8.51%) |
+| W002 (missing author field) | 2,908 (96.07%) | 10,918 (89.38%) |
+| W003 | 0 (0.00%) | 0 (0.00%) |
+| W004 | 26 (0.86%) | 123 (1.01%) |
+| W005 | 1,303 (43.05%) | 5,525 (45.23%) |
+| W006 (empty section) | 110 (3.63%) | 456 (3.73%) |
+
+Warnings are counted once per skill, are nonexclusive, and all high-quality
+skills had known warning metadata. Thirty-seven never-activated skills
+had no recorded historical warning. The most common warning combinations
+were W002 alone (1,555) and W002 with W005 (1,024). W002 is common in
+both groups; the contrast is descriptive, not causal or corrected for
+coverage, model mix, batch, length, or repository. “Never” means only
+within the released observations, not a permanent property of a skill.
+Unequal observation coverage can influence the chance of observing any
+activation. This post-review analysis uses aggregates only and does not
+change the original regression estimates or propose a threshold change.
+
 ### 3. Independent repository-held-out prediction
 
 Five deterministic group folds hold out whole source repositories, with
@@ -112,6 +158,18 @@ Adding quality does not improve aggregate held-out loss. The absolute
 differences are tiny. This is an internal cross-validation result,
 not a statistical test of equal performance, and the test corpus is not
 an external deployment sample. The five-fold losses are retained separately.
+
+Reproduction note (2 January 2027): the unchanged analysis was rerun on
+all 35 checksum-verified files with the pinned dependency versions.
+All non-CV results agreed (maximum numerical difference 1.31e-10; all
+non-floating values identical). The five fold sizes and repository counts
+matched exactly, but fold losses did not reproduce byte-for-byte in this
+environment. The recheck gave Brier 0.191115 → 0.191172 and RMSE
+30.0601 → 30.0654, preserving the qualitative conclusion. Equal-size
+repository assignment ties are one possible source, not confirmed.
+Original losses are retained in results.json and recheck folds are
+available in [cv-recheck.json](cv-recheck.json); no claim of identical
+cross-environment folds is made.
 
 ### 4. Rule-level exploratory results
 
@@ -178,7 +236,11 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python analyze.py \
   --inputs /tmp/pruf-research-inputs --download --output /tmp/pruf-results.json
 .venv/bin/python -m unittest -v test_analysis.py
 OPENBLAS_NUM_THREADS=1 .venv/bin/python verify_primary.py --inputs /tmp/pruf-research-inputs
-cmp /tmp/pruf-results.json results.json
+cmp /tmp/pruf-results.json results.json  # compare numeric results if BLAS/fold differences occur
+.venv/bin/python skill_disagreements.py --inputs /tmp/pruf-research-inputs --output /tmp/skill-disagreements.json
+.venv/bin/python verify_skill_disagreements.py --inputs /tmp/pruf-research-inputs --output /tmp/skill-disagreements.json
+.venv/bin/python -m unittest -v test_skill_disagreements.py
+cmp /tmp/skill-disagreements.json skill-disagreements.json
 ```
 
 The downloader fetches only the 34 pinned extended Parquet shards and the
